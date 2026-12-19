@@ -54,22 +54,28 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      # Signed with the release key when the two secrets exist; otherwise
-      # with this run's debug key, which changes from run to run.
+      # Signed with the release key when the ANDROID_KEYSTORE_BASE64 secret
+      # exists (JKS or PKCS12); otherwise with this run's debug key, which
+      # changes from run to run. The key file lives only in the runner's
+      # temporary folder and is never printed.
       - name: Release key
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEY_PROPERTIES: ${{ secrets.KEY_PROPERTIES }}
-        if: ${{ env.KEYSTORE_BASE64 != '' && env.KEY_PROPERTIES != '' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
-          echo "$KEY_PROPERTIES" > android/key.properties
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
       # 64-bit ARM only: every current phone, and a third of the build time.
       - run: flutter build apk --release --target-platform android-arm64
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - name: Collect
         run: |
           mkdir -p out
           cp build/app/outputs/flutter-apk/app-release.apk out/dictbund-android.apk
+          rm -f "$RUNNER_TEMP/release.keystore"
       - uses: actions/upload-artifact@v7
         with:
           name: dictbund-android-run${{ github.run_number }}

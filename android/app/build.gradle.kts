@@ -1,19 +1,15 @@
-import java.io.FileInputStream
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The release key, when android/key.properties exists (CI writes it from
-// the KEYSTORE_BASE64 and KEY_PROPERTIES secrets). Without it, release
-// builds are signed with the debug key.
-val keyProperties = Properties().apply {
-    val file = rootProject.file("key.properties")
-    if (file.exists()) load(FileInputStream(file))
-}
+// The release key comes from environment variables that CI sets from the
+// repository's Actions secrets. The keystore may be JKS or PKCS12 (.p12);
+// Java reads either. Without them, release builds use the debug key.
+val releaseKeystore: String? = System.getenv("ANDROID_KEYSTORE_PATH")
+val hasReleaseKey = !releaseKeystore.isNullOrEmpty() &&
+    file(releaseKeystore).exists()
 
 android {
     namespace = "org.dictbund.dictbund"
@@ -40,19 +36,23 @@ android {
     }
 
     signingConfigs {
-        if (keyProperties.isNotEmpty()) {
+        if (hasReleaseKey) {
             create("release") {
-                keyAlias = keyProperties["keyAlias"] as String
-                keyPassword = keyProperties["keyPassword"] as String
-                storeFile = file(keyProperties["storeFile"] as String)
-                storePassword = keyProperties["storePassword"] as String
+                storeFile = file(releaseKeystore!!)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                // A PKCS12 file made with OpenSSL has one password for
+                // both, so an empty key password means the store's.
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keyProperties.isNotEmpty()) {
+            signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
