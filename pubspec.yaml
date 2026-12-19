@@ -1,0 +1,34 @@
+name: dictbund
+description: "DictBund: look up a word in many dictionaries at once."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: 6.2.0-beta.3
+  flutter_riverpod: ^3.5.0
+  intl: ^0.20.3
+  material_ui: ^1.1.0
+  path: ^1.9.1
+  path_provider: ^2.1.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/about.webp
+    - assets/icon.png
+
+dependency_overrides:
+  # No web view on Linux for now; see packages/no_linux_webview.
+  flutter_inappwebview_linux:
+    path: packages/no_linux_webview

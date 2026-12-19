@@ -1,0 +1,10 @@
+# Stands in for flutter_inappwebview_linux, which needs WPE WebKit to build.
+# Ubuntu has no WPE WebKit packages, so the Linux build leaves the web view
+# out and shows a note in its place until a Linux web view is chosen.
+name: flutter_inappwebview_linux
+description: Empty stand-in so the Linux build has no web view plugin.
+version: 0.1.0-beta.1
+publish_to: none
+
+environment:
+  sdk: ^3.8.0

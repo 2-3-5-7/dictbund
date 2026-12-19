@@ -1,0 +1,20 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    prefer_double_quotes: true
+    unawaited_futures: true
+    discarded_futures: true
+    cancel_subscriptions: true
+    close_sinks: true
+    unnecessary_ignore: true
+    prefer_final_locals: true
+    always_declare_return_types: true
+
+analyzer:
+  exclude:
+    - "build/**"
+    - "packages/**"
+    - android/**
+    - windows/**
+    - linux/**

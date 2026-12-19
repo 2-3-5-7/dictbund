@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- The app's cream and warm charcoal, shown while it starts. -->
+    <color name="launch_background">#FAF6EF</color>
+    <color name="launch_background_night">#262220</color>
+</resources>

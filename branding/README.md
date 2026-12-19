@@ -1,0 +1,26 @@
+# DictBund 原图
+
+这里放 DictBund 的两张原图，按作者的描述用 ChatGPT 生成，原样保存，没改过。
+
+| 文件 | 用在哪 |
+| --- | --- |
+| `icon-final.png` | App 图标（简化版），原样不翻转。由它生成：安卓自适应图标（前景、白色背景、主题色单色版）、旧式和圆形启动图标、安卓启动画面（奶油色底）、Windows 的 `app_icon.ico`（16 到 256）、`assets/icon.png`。 |
+| `about-detailed.png` | 精致版，只放在关于页顶上（`assets/about.webp`，抠掉白底、缩到 640 宽）。 |
+
+## 重新生成图标
+
+需要 Python 3 和 Pillow。在仓库根目录：
+
+```bash
+python3 -I branding/scripts/make_subject.py branding/icon-final.png /tmp/subject.png noflip
+python3 -I branding/scripts/gen_icons.py . /tmp/subject.png
+```
+
+第一步把白底抠掉、裁到书堆的边；第二步写出所有尺寸。安卓前景把书堆放在 66dp 的安全圆里，背景是白色。本仓库不打 macOS 包。
+
+关于页那张：
+
+```bash
+python3 -I branding/scripts/make_subject.py branding/about-detailed.png /tmp/about.png noflip
+python3 -c "from PIL import Image; im=Image.open('/tmp/about.png'); s=640/max(im.size); im.resize((round(im.size[0]*s), round(im.size[1]*s)), Image.LANCZOS).save('assets/about.webp', quality=90, method=6)"
+```
