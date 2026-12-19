@@ -93,7 +93,7 @@ class _RailTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
       child: Column(
         children: [
-          const Flower(size: 28),
+          const Ornament(size: 28),
           const SizedBox(height: 8),
           Text(
             "DictBund",

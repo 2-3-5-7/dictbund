@@ -27,6 +27,7 @@ flutter:
   assets:
     - assets/about.webp
     - assets/icon.png
+    - assets/ornament.png
 
 dependency_overrides:
   # No web view on Linux for now; see packages/no_linux_webview.

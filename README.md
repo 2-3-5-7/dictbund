@@ -2,7 +2,7 @@
 
 把好几本词典放在一起查：网页词典、AI 网页、AI 接口和本地 MDX 词典，一个词一次查完，每本词典一个标签页。
 
-支持 Android、Windows 和 Linux。
+主要用在 Android 和 Windows 上；Linux 能编译，但暂时不打包。
 
 ## 现在能做什么（0.1，第一步）
 
@@ -13,7 +13,7 @@
 - 从 Dictionariez 导入词典配置。
 - 浅色和深色外观。
 
-Linux 版暂时不能在应用里打开网页词典（Ubuntu 没有 WPE WebKit 包），会显示网址让你用浏览器打开。
+Linux 版暂时不能在应用里打开网页词典（Ubuntu 没有 WPE WebKit 包），会显示网址让你用浏览器打开；目前也不做 Linux 的打包。
 
 后面的步骤：AI 接口、本地 MDX 词典、备份和同步。
 
@@ -29,7 +29,7 @@ flutter build windows    # Windows
 flutter build linux      # Linux
 ```
 
-每次推送，GitHub Actions 会打出三个平台的测试包（`dictbund-<平台>-run<编号>`）。
+每次推送，GitHub Actions 会打出安卓（64 位 ARM）和 Windows 的测试包（`dictbund-<平台>-run<编号>`）。
 
 ## 图标
 

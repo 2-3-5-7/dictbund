@@ -86,7 +86,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Card(
                 child: ListTile(
                   key: const ValueKey("openAbout"),
-                  leading: const Flower(size: 28),
+                  leading: const Ornament(size: 28),
                   title: const Text("DictBund"),
                   subtitle: Text("${s.version} $appVersion"),
                   trailing: const Icon(Icons.chevron_right),
@@ -153,7 +153,7 @@ class AboutPage extends StatelessWidget {
                   child: Text(s.licenses),
                 ),
                 const SizedBox(height: 24),
-                const Flower(size: 22),
+                const Ornament(size: 22),
               ],
             ),
           ),

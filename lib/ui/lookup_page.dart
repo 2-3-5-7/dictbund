@@ -80,7 +80,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           ? EmptyState(
               title: s.presetEmptyTitle,
               message: s.presetEmptyMessage,
-              flower: false,
+              ornament: false,
               actions: [
                 OutlinedButton(
                   onPressed: () => ref.read(pageIndexProvider.notifier).set(2),
@@ -270,7 +270,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         return EmptyState(
           title: dictionary.name,
           message: Strings.of(context).notYet,
-          flower: false,
+          ornament: false,
         );
     }
   }
