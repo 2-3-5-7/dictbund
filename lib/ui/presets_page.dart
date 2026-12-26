@@ -1,12 +1,10 @@
-// Presets: sets of dictionaries in order. One is in use on the lookup
-// page; some switch in by themselves for words or sentences.
-
 import "dart:async";
 
 import "package:dictbund/data/library.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/language_picker.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -29,6 +27,7 @@ class PresetsPage extends ConsumerWidget {
       floatingActionButton: library.presets.isEmpty
           ? null
           : FloatingActionButton.extended(
+              heroTag: "newPreset",
               key: const ValueKey("newPreset"),
               onPressed: () => unawaited(_open(context)),
               icon: const Icon(Icons.add),
@@ -54,31 +53,32 @@ class PresetsPage extends ConsumerWidget {
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                  children: [
-                    Card(
-                      child: Column(
-                        children: [
-                          for (final (i, preset)
-                              in library.presets.indexed) ...[
-                            if (i > 0) const Divider(indent: 16, endIndent: 16),
-                            _PresetTile(
-                              preset: preset,
-                              current: preset.id == library.currentPresetId,
-                              onEdit: () => unawaited(_open(context, preset)),
-                            ),
-                          ],
-                        ],
-                      ),
+                child: ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+                  header: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                    child: Text(
+                      s.priorityHint,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: palette.inkSoft),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      s.noPresetsMessage,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: palette.inkSoft, height: 1.5),
-                    ),
-                  ],
+                  ),
+                  itemCount: library.presets.length,
+                  onReorderItem: (from, to) => unawaited(
+                    ref
+                        .read(libraryProvider.notifier)
+                        .change((l) => l.movePreset(from, to)),
+                  ),
+                  itemBuilder: (context, i) {
+                    final preset = library.presets[i];
+                    return _PresetTile(
+                      key: ValueKey(preset.id),
+                      preset: preset,
+                      i: i,
+                      onEdit: () => unawaited(_open(context, preset)),
+                    );
+                  },
                 ),
               ),
             ),
@@ -88,50 +88,97 @@ class PresetsPage extends ConsumerWidget {
 
 class _PresetTile extends ConsumerWidget {
   final Preset preset;
-  final bool current;
+  final int i;
   final VoidCallback onEdit;
-
   const _PresetTile({
+    super.key,
     required this.preset,
-    required this.current,
+    required this.i,
     required this.onEdit,
   });
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = Strings.of(context);
     final palette = Palette.of(context);
     final rule = preset.rule;
     final parts = [
+      languageLabel(context, rule.language),
+      rule.kind.label(s),
+      rule.device.label(s),
       s.dictionaryCount(preset.dictionaryIds.length),
-      if (rule.auto)
-        "${s.autoSwitch}: ${switch (rule.kind) {
-          PresetTextKind.any => s.textKindAny,
-          PresetTextKind.word => s.textKindWord,
-          PresetTextKind.sentence => s.textKindSentence,
-        }}${rule.language.isEmpty ? "" : " · ${rule.language}"}",
     ];
-    return ListTile(
-      title: Text(preset.name),
-      subtitle: Text(parts.join(" · ")),
-      onTap: onEdit,
-      trailing: current
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: palette.accentSoft,
-                borderRadius: BorderRadius.circular(20),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Row(
+          children: [
+            ReorderableDragStartListener(
+              index: i,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 12,
+                ),
+                child: Column(
+                  children: [
+                    Text("${i + 1}"),
+                    const Icon(Icons.drag_handle, size: 19),
+                  ],
+                ),
               ),
-              child: Text(s.currentPreset),
-            )
-          : TextButton(
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: onEdit,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        preset.name,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w400,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        parts.join(" · "),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: palette.inkSoft, height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: s.copyPreset,
+              icon: const Icon(Icons.copy_outlined, size: 20),
               onPressed: () => unawaited(
                 ref
                     .read(libraryProvider.notifier)
-                    .change((l) => l.selectPreset(preset.id)),
+                    .change((l) => l.duplicatePreset(preset, s.copySuffix)),
               ),
-              child: Text(s.usePreset),
             ),
+            Semantics(
+              label: "${s.enabledPreset} ${preset.name}",
+              child: Switch(
+                value: preset.enabled,
+                onChanged: (value) => unawaited(
+                  ref
+                      .read(libraryProvider.notifier)
+                      .change(
+                        (l) => l.updatePreset(preset.copyWith(enabled: value)),
+                      ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -147,10 +194,9 @@ class PresetForm extends ConsumerStatefulWidget {
 
 class _PresetFormState extends ConsumerState<PresetForm> {
   late final _name = TextEditingController(text: widget.existing?.name);
-  late final _language = TextEditingController(
-    text: widget.existing?.rule.language,
-  );
-  late bool _auto = widget.existing?.rule.auto ?? false;
+  late String _language = widget.existing?.rule.language ?? "";
+  late bool _enabled = widget.existing?.enabled ?? true;
+  late PresetDevice _device = widget.existing?.rule.device ?? PresetDevice.any;
   late PresetTextKind _kind = widget.existing?.rule.kind ?? PresetTextKind.any;
 
   /// Every dictionary: the chosen ones first, in the preset's order.
@@ -173,7 +219,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
   @override
   void dispose() {
     _name.dispose();
-    _language.dispose();
+
     super.dispose();
   }
 
@@ -189,11 +235,8 @@ class _PresetFormState extends ConsumerState<PresetForm> {
         for (final id in _order)
           if (_chosen.contains(id)) id,
       ],
-      rule: PresetRule(
-        auto: _auto,
-        kind: _kind,
-        language: _language.text.trim().toLowerCase(),
-      ),
+      enabled: _enabled,
+      rule: PresetRule(device: _device, kind: _kind, language: _language),
     );
     final notifier = ref.read(libraryProvider.notifier);
     await notifier.change(
@@ -275,41 +318,48 @@ class _PresetFormState extends ConsumerState<PresetForm> {
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(s.autoSwitch),
-                      subtitle: Text(s.autoSwitchHelp),
-                      value: _auto,
-                      onChanged: (v) => setState(() => _auto = v),
+                      title: Text(s.enabledPreset),
+                      value: _enabled,
+                      onChanged: (v) => setState(() => _enabled = v),
                     ),
-                    if (_auto) ...[
-                      SegmentedButton<PresetTextKind>(
-                        segments: [
+                    const SizedBox(height: 12),
+                    LanguagePicker(
+                      code: _language,
+                      onChanged: (v) => setState(() => _language = v),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(s.inputKind, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    SegmentedButton<PresetTextKind>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final kind in PresetTextKind.values)
                           ButtonSegment(
-                            value: PresetTextKind.any,
-                            label: Text(s.textKindAny),
+                            value: kind,
+                            label: Text(kind.label(s)),
                           ),
+                      ],
+                      selected: {_kind},
+                      onSelectionChanged: (v) =>
+                          setState(() => _kind = v.first),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(s.device, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    SegmentedButton<PresetDevice>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final device in PresetDevice.values)
                           ButtonSegment(
-                            value: PresetTextKind.word,
-                            label: Text(s.textKindWord),
+                            value: device,
+                            label: Text(device.label(s)),
                           ),
-                          ButtonSegment(
-                            value: PresetTextKind.sentence,
-                            label: Text(s.textKindSentence),
-                          ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: (v) =>
-                            setState(() => _kind = v.first),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _language,
-                        decoration: InputDecoration(
-                          labelText: s.language,
-                          helperText: s.languageHelp,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
+                      ],
+                      selected: {_device},
+                      onSelectionChanged: (v) =>
+                          setState(() => _device = v.first),
+                    ),
+                    const SizedBox(height: 24),
                     Text(
                       s.presetDictionaries,
                       style: theme.textTheme.titleMedium,

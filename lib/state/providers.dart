@@ -7,6 +7,7 @@ import "package:dictbund/data/builtin.dart" as builtin;
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
+import "package:dictbund/data/word_analyzer.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
 /// Overridden in main with the file stores and what they held at start.
@@ -66,16 +67,8 @@ final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
 
-/// The word or sentence on the lookup page, set when a lookup starts.
-class QueryNotifier extends Notifier<String> {
-  @override
-  String build() => "";
-
-  void set(String query) => state = query.trim();
-}
-
-final queryProvider = NotifierProvider<QueryNotifier, String>(
-  QueryNotifier.new,
+final wordAnalyzerProvider = Provider<WordAnalyzer>(
+  (ref) => throw StateError("Language profiles have not been loaded"),
 );
 
 /// Which of the four pages is showing.
@@ -89,16 +82,3 @@ class PageIndexNotifier extends Notifier<int> {
 final pageIndexProvider = NotifierProvider<PageIndexNotifier, int>(
   PageIndexNotifier.new,
 );
-
-/// The preset a lookup of [text] switches to by itself, if any: the first
-/// preset set to switch automatically whose rule fits the text. Only when
-/// no preset is chosen or the chosen one also switches by itself, so a
-/// preset picked by hand stays.
-String? autoPresetFor(Library library, String text, String studyLanguage) {
-  final current = library.currentPreset;
-  if (current != null && !current.rule.auto) return null;
-  for (final preset in library.presets) {
-    if (preset.rule.fits(text, studyLanguage)) return preset.id;
-  }
-  return null;
-}

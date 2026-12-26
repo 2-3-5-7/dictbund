@@ -6,38 +6,21 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 
-enum Appearance { system, light, dark }
-
 class AppSettings {
-  final Appearance appearance;
-
-  /// The language being learned (`de`, `en`, …). Presets that switch by
-  /// themselves only fit lookups in this language.
-  final String studyLanguage;
-
-  const AppSettings({
-    this.appearance = Appearance.system,
-    this.studyLanguage = "de",
-  });
+  /// Null fits the current preset automatically.
+  final double? dictionaryWidth;
+  const AppSettings({this.dictionaryWidth});
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    appearance: Appearance.values.firstWhere(
-      (a) => a.name == json["appearance"],
-      orElse: () => Appearance.system,
-    ),
-    studyLanguage: json["studyLanguage"] as String? ?? "de",
+    dictionaryWidth: (json["dictionaryWidth"] as num?)?.toDouble(),
   );
 
   Map<String, dynamic> toJson() => {
-    "appearance": appearance.name,
-    "studyLanguage": studyLanguage,
+    if (dictionaryWidth != null) "dictionaryWidth": dictionaryWidth,
   };
 
-  AppSettings copyWith({Appearance? appearance, String? studyLanguage}) =>
-      AppSettings(
-        appearance: appearance ?? this.appearance,
-        studyLanguage: studyLanguage ?? this.studyLanguage,
-      );
+  AppSettings withDictionaryWidth(double? width) =>
+      AppSettings(dictionaryWidth: width);
 }
 
 abstract interface class SettingsStore {

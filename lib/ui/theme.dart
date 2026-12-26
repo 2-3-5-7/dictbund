@@ -1,6 +1,6 @@
 // The look of DictBund: cream paper, deep brown ink, a terracotta accent
 // and a little muted gold, with soft corners and quiet borders instead of
-// shadows. Dark mode is warm charcoal, never blue-black.
+// shadows.
 //
 // Decoration is kept to a few quiet places (see decor.dart) and never
 // reaches lookup results or dictionary pages.
@@ -9,6 +9,8 @@ import "dart:io";
 
 import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
+
+const wideLayoutWidth = 720.0;
 
 class Palette {
   final Brightness brightness;
@@ -51,27 +53,13 @@ class Palette {
     line: Color(0xFFE6DCCC),
   );
 
-  static const dark = Palette(
-    brightness: Brightness.dark,
-    paper: Color(0xFF262220),
-    surface: Color(0xFF2E2926),
-    raised: Color(0xFF38322E),
-    ink: Color(0xFFEFE7DC),
-    inkSoft: Color(0xFFB5A898),
-    accent: Color(0xFFE08A68),
-    onAccent: Color(0xFF2A1A12),
-    accentSoft: Color(0xFF4A3329),
-    gold: Color(0xFFC6A66C),
-    line: Color(0xFF47403A),
-  );
-
-  static Palette of(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? dark : light;
+  static Palette of(BuildContext context) => light;
 }
 
 /// Serif for headings: the system's own serif faces, so no font files
 /// ship with the app.
-const headingFonts = [
+List<String> get headingFonts => [
+  if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
   "Georgia",
   "Noto Serif",
   "Noto Serif CJK SC",
@@ -120,6 +108,7 @@ ThemeData buildTheme(Palette p) {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.paper,
+    fontFamily: !kIsWeb && Platform.isWindows ? "Microsoft YaHei UI" : null,
     fontFamilyFallback: bodyFonts,
   );
   TextStyle? serif(TextStyle? style, {FontWeight weight = FontWeight.w600}) =>

@@ -7,10 +7,11 @@ import "dart:convert";
 /// Same spelling as Dictionariez, so its dictionaries import unchanged.
 const webDictionaryWordPlaceholder = "<word>";
 
-/// Placeholders a chat prompt may use, as in Dictionariez. A lookup has
-/// no sentence context or source language yet, so those two become empty.
-const webDictionaryLanguagePlaceholder = "<language>";
+/// A lookup has no sentence context yet.
 const webDictionarySentencePlaceholder = "<sentence>";
+
+// Older libraries and Dictionariez exports can still contain the retired token.
+String _readPrompt(String? value) => (value ?? "").replaceAll("<language>", "");
 
 /// How a web dictionary that is a chat page (an AI site) gets the word:
 /// the prompt is typed into the page's input box, and sent when the user
@@ -53,9 +54,9 @@ class WebDictionaryChat {
     return WebDictionaryChat(
       inputSelector: json["input"] as String? ?? "",
       submitSelector: json["submit"] as String? ?? "",
-      prompt: json["prompt"] as String? ?? "",
-      promptWithContext: json["promptWithContext"] as String? ?? "",
-      translationPrompt: json["translationPrompt"] as String? ?? "",
+      prompt: _readPrompt(json["prompt"] as String?),
+      promptWithContext: _readPrompt(json["promptWithContext"] as String?),
+      translationPrompt: _readPrompt(json["translationPrompt"] as String?),
       richEditor: json["richEditor"] as bool? ?? false,
       autoSend: json["autoSend"] as bool? ?? false,
     );
@@ -91,15 +92,12 @@ class WebDictionaryChat {
     );
   }
 
-  /// The text to type for [word]. A phrase of several words, or anything
-  /// ending like a sentence, uses [translationPrompt] when there is one.
-  String promptFor(String word, {String language = ""}) =>
-      fillWebDictionaryPrompt(
-        word,
-        prompt: prompt,
-        sentencePrompt: translationPrompt,
-        language: language,
-      );
+  /// A query with internal whitespace uses [translationPrompt] when set.
+  String promptFor(String word) => fillWebDictionaryPrompt(
+    word,
+    prompt: prompt,
+    sentencePrompt: translationPrompt,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -131,7 +129,6 @@ String fillWebDictionaryPrompt(
   String word, {
   required String prompt,
   required String sentencePrompt,
-  String language = "",
 }) {
   final text = word.trim().replaceAll(RegExp(r"\s+"), " ");
   final template =
@@ -141,25 +138,8 @@ String fillWebDictionaryPrompt(
   if (template.trim().isEmpty) return text;
   return template
       .replaceAll(webDictionaryWordPlaceholder, text)
-      .replaceAll(webDictionaryLanguagePlaceholder, languageName(language))
       .replaceAll(webDictionarySentencePlaceholder, "");
 }
-
-/// The English name of a language code, for `<language>` in prompts.
-String languageName(String code) => switch (code.trim().toLowerCase()) {
-  "de" => "German",
-  "en" => "English",
-  "fr" => "French",
-  "es" => "Spanish",
-  "it" => "Italian",
-  "pt" => "Portuguese",
-  "nl" => "Dutch",
-  "ru" => "Russian",
-  "ja" => "Japanese",
-  "ko" => "Korean",
-  "zh" => "Chinese",
-  final other => other,
-};
 
 /// A dictionary answered by an AI API instead of a page. The service, its
 /// key and its address are set once in the AI settings and shared by
@@ -194,8 +174,8 @@ class WebDictionaryApi {
     return WebDictionaryApi(
       provider: json["provider"] as String? ?? "",
       model: json["model"] as String? ?? "",
-      prompt: json["prompt"] as String? ?? "",
-      translationPrompt: json["translationPrompt"] as String? ?? "",
+      prompt: _readPrompt(json["prompt"] as String?),
+      translationPrompt: _readPrompt(json["translationPrompt"] as String?),
       manual: json["manual"] as bool? ?? false,
     );
   }
@@ -244,14 +224,9 @@ class WebDictionaryApi {
       Object.hash(provider, model, prompt, translationPrompt, manual);
 }
 
-/// Whether [text] reads as a sentence or phrase rather than one word:
-/// four or more words, or sentence punctuation at the end.
-bool isWebDictionarySentence(String text) {
-  final trimmed = text.trim();
-  if (trimmed.isEmpty) return false;
-  if (RegExp(r"[.!?。！？]$").hasMatch(trimmed)) return true;
-  return trimmed.split(RegExp(r"\s+")).length >= 4;
-}
+/// Only internal whitespace separates a phrase from a single word.
+bool isWebDictionarySentence(String text) =>
+    RegExp(r"\s").hasMatch(text.trim());
 
 /// The settings of one web dictionary; its name lives on the dictionary.
 class WebDictionaryConfig {
@@ -261,10 +236,6 @@ class WebDictionaryConfig {
 
   /// CSS injected into the page, typically to hide headers and banners.
   final String css;
-
-  /// What runs of whitespace in the word become in the URL (`-`, `+`, …).
-  /// Empty keeps the space (sent as `%20`).
-  final String spaceReplacement;
 
   /// Hide and block common ad elements and ad networks.
   final bool adBlock;
@@ -285,15 +256,13 @@ class WebDictionaryConfig {
   /// settings (see [withSharedFrom]) to the others.
   final String site;
 
-  /// Look up the base form of a German word (Häuser → Haus) when a lemma
-  /// service is set in the app. Only pages use it; chat and API
-  /// dictionaries get the word as selected.
+  /// Retained for import/export compatibility. The lookup page switch
+  /// now applies uniformly to all dictionaries, including chat pages.
   final bool lemma;
 
   const WebDictionaryConfig({
     required this.urlTemplate,
     this.css = "",
-    this.spaceReplacement = "",
     this.adBlock = true,
     this.autoDarkMode = true,
     this.chat,
@@ -317,7 +286,6 @@ class WebDictionaryConfig {
     return copyWith(
       urlTemplate: source.urlTemplate,
       css: source.css,
-      spaceReplacement: source.spaceReplacement,
       adBlock: source.adBlock,
       autoDarkMode: source.autoDarkMode,
       chat: () => ownChat != null && sourceChat != null
@@ -340,7 +308,6 @@ class WebDictionaryConfig {
     return WebDictionaryConfig(
       urlTemplate: json["url"] as String? ?? "",
       css: json["css"] as String? ?? "",
-      spaceReplacement: json["space"] as String? ?? "",
       adBlock: json["adBlock"] as bool? ?? true,
       autoDarkMode: json["autoDarkMode"] as bool? ?? true,
       chat: json["chat"] is Map
@@ -361,7 +328,6 @@ class WebDictionaryConfig {
   Map<String, dynamic> toJson() => {
     "url": urlTemplate,
     "css": css,
-    "space": spaceReplacement,
     "adBlock": adBlock,
     "autoDarkMode": autoDarkMode,
     if (chat != null) "chat": chat!.toJson(),
@@ -373,7 +339,6 @@ class WebDictionaryConfig {
   WebDictionaryConfig copyWith({
     String? urlTemplate,
     String? css,
-    String? spaceReplacement,
     bool? adBlock,
     bool? autoDarkMode,
     WebDictionaryChat? Function()? chat,
@@ -384,7 +349,6 @@ class WebDictionaryConfig {
     return WebDictionaryConfig(
       urlTemplate: urlTemplate ?? this.urlTemplate,
       css: css ?? this.css,
-      spaceReplacement: spaceReplacement ?? this.spaceReplacement,
       adBlock: adBlock ?? this.adBlock,
       autoDarkMode: autoDarkMode ?? this.autoDarkMode,
       chat: chat != null ? chat() : this.chat,
@@ -394,30 +358,17 @@ class WebDictionaryConfig {
     );
   }
 
-  /// The page to open for [word].
-  ///
-  /// Every whitespace-separated part is percent-encoded on its own and the
-  /// parts are joined with [spaceReplacement], so a `+` or `-` separator
-  /// stays literal while the word itself is always safely encoded.
-  String urlFor(String word) {
-    final parts = word
-        .trim()
-        .split(RegExp(r"\s+"))
-        .where((part) => part.isNotEmpty)
-        .map(Uri.encodeComponent);
-    final separator = spaceReplacement.isEmpty ? "%20" : spaceReplacement;
-    return urlTemplate.replaceAll(
-      webDictionaryWordPlaceholder,
-      parts.join(separator),
-    );
-  }
+  /// Trim and collapse whitespace before encoding the query.
+  String urlFor(String word) => urlTemplate.replaceAll(
+    webDictionaryWordPlaceholder,
+    Uri.encodeComponent(word.trim().replaceAll(RegExp(r"\s+"), " ")),
+  );
 
   @override
   bool operator ==(Object other) =>
       other is WebDictionaryConfig &&
       other.urlTemplate == urlTemplate &&
       other.css == css &&
-      other.spaceReplacement == spaceReplacement &&
       other.adBlock == adBlock &&
       other.autoDarkMode == autoDarkMode &&
       other.chat == chat &&
@@ -429,7 +380,6 @@ class WebDictionaryConfig {
   int get hashCode => Object.hash(
     urlTemplate,
     css,
-    spaceReplacement,
     adBlock,
     autoDarkMode,
     chat,
@@ -505,7 +455,7 @@ class WebDictionaryImportResult {
 }
 
 /// Reads dictionaries in the Dictionariez format: one object or a list of
-/// objects with `dictName`, `windowUrl`, `css`, `fixSpaceInWords`,
+/// objects with `dictName`, `windowUrl`, `css`,
 /// `noAdBlocker` and `noAutoDarkMode`. An object holding such a list under
 /// `dicts` or `allDicts` works too. Entries with `inputSelector` or a
 /// prompt are chat dictionaries, read with `submitButtonSelector`,
@@ -562,7 +512,6 @@ WebDictionaryImportResult parseDictionariezJson(String text) {
     final config = WebDictionaryConfig(
       urlTemplate: url,
       css: text("css"),
-      spaceReplacement: text("fixSpaceInWords"),
       adBlock: map["noAdBlocker"] != true,
       autoDarkMode: map["noAutoDarkMode"] != true,
       // DictBund's own key (ciyue-web wrote ciyueNoLemma); Dictionariez
@@ -572,11 +521,13 @@ WebDictionaryImportResult parseDictionariezJson(String text) {
           ? WebDictionaryChat(
               inputSelector: inputSelector,
               submitSelector: text("submitButtonSelector").trim(),
-              prompt: text("prompt").isNotEmpty
-                  ? text("prompt")
-                  : text("chatgptPrompt"),
-              promptWithContext: text("promptWithContext"),
-              translationPrompt: text("translationPrompt"),
+              prompt: _readPrompt(
+                text("prompt").isNotEmpty
+                    ? text("prompt")
+                    : text("chatgptPrompt"),
+              ),
+              promptWithContext: _readPrompt(text("promptWithContext")),
+              translationPrompt: _readPrompt(text("translationPrompt")),
               richEditor: map["isRichEditor"] == true,
               autoSend: map["autoSend"] == true,
             )
@@ -610,8 +561,6 @@ String exportDictionariezJson(List<ImportedWebDictionary> dictionaries) {
         else
           "windowUrl": dict.config.urlTemplate,
         if (dict.config.css.isNotEmpty) "css": dict.config.css,
-        if (dict.config.spaceReplacement.isNotEmpty)
-          "fixSpaceInWords": dict.config.spaceReplacement,
         if (!dict.config.adBlock) "noAdBlocker": true,
         if (!dict.config.autoDarkMode) "noAutoDarkMode": true,
         if (!dict.config.lemma) "dictbundNoLemma": true,

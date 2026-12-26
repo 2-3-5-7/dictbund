@@ -20,7 +20,7 @@ enum DictionaryKind {
   /// An AI service asked through its API.
   api,
 
-  /// A local MDX file (step 3).
+  /// A local MDX file, with optional MDD resources.
   local,
 }
 
@@ -32,6 +32,18 @@ String newId() {
   ).join();
 }
 
+class MdxFiles {
+  final String path;
+  final List<String> resources;
+  const MdxFiles(this.path, [this.resources = const []]);
+  Iterable<String> get paths => [path, ...resources];
+  Map<String, dynamic> toJson() => {"path": path, "resources": resources};
+  factory MdxFiles.fromJson(Map json) => MdxFiles(
+    json["path"] as String,
+    (json["resources"] as List? ?? const []).whereType<String>().toList(),
+  );
+}
+
 class DictionaryEntry {
   final String id;
   final String name;
@@ -41,13 +53,15 @@ class DictionaryEntry {
 
   /// Settings of a web, chat or API dictionary.
   final WebDictionaryConfig? web;
+  final MdxFiles? mdx;
 
   const DictionaryEntry({
     required this.id,
     required this.name,
     this.enabled = true,
     this.web,
-  });
+    this.mdx,
+  }) : assert(web == null || mdx == null);
 
   DictionaryKind get kind {
     final web = this.web;
@@ -62,6 +76,9 @@ class DictionaryEntry {
         id: json["id"] as String,
         name: json["name"] as String? ?? "",
         enabled: json["enabled"] as bool? ?? true,
+        mdx: json["web"] == null && json["mdx"] is Map
+            ? MdxFiles.fromJson(json["mdx"] as Map)
+            : null,
         web: json["web"] is Map
             ? WebDictionaryConfig.fromJson(
                 (json["web"] as Map).cast<String, dynamic>(),
@@ -74,17 +91,20 @@ class DictionaryEntry {
     "name": name,
     if (!enabled) "enabled": false,
     if (web != null) "web": web!.toJson(),
+    if (mdx != null) "mdx": mdx!.toJson(),
   };
 
   DictionaryEntry copyWith({
     String? name,
     bool? enabled,
     WebDictionaryConfig? web,
+    MdxFiles? mdx,
   }) => DictionaryEntry(
     id: id,
     name: name ?? this.name,
     enabled: enabled ?? this.enabled,
     web: web ?? this.web,
+    mdx: mdx ?? this.mdx,
   );
 }
 
@@ -97,53 +117,58 @@ enum PresetTextKind {
   static PresetTextKind fromName(String? name) => PresetTextKind.values
       .firstWhere((kind) => kind.name == name, orElse: () => any);
 
-  bool fits(String text) => switch (this) {
-    any => true,
-    word => !isWebDictionarySentence(text),
-    sentence => isWebDictionarySentence(text),
-  };
+  static PresetTextKind forText(String text) =>
+      isWebDictionarySentence(text) ? sentence : word;
 }
 
-/// When a preset is picked automatically (step 2).
+enum PresetDevice { any, mobile, desktop }
+
 class PresetRule {
-  final bool auto;
+  final PresetDevice device;
   final PresetTextKind kind;
 
-  /// Study language code (`en`, `de`, …). Empty fits every language.
+  /// Preset language code (`en`, `de`, …). Empty fits every language.
   final String language;
 
   const PresetRule({
-    this.auto = false,
+    this.device = PresetDevice.any,
     this.kind = PresetTextKind.any,
     this.language = "",
   });
 
   factory PresetRule.fromJson(Map<String, dynamic> json) => PresetRule(
-    auto: json["auto"] as bool? ?? false,
+    device: PresetDevice.values.firstWhere(
+      (d) => d.name == json["device"],
+      orElse: () => PresetDevice.any,
+    ),
     kind: PresetTextKind.fromName(json["kind"] as String?),
     language: json["language"] as String? ?? "",
   );
 
   Map<String, dynamic> toJson() => {
-    "auto": auto,
+    "device": device.name,
     "kind": kind.name,
     "language": language,
   };
 
-  bool fits(String text, String studyLanguage) =>
-      auto &&
-      kind.fits(text) &&
-      (language.isEmpty || language == studyLanguage);
+  bool fits(
+    PresetTextKind input,
+    Set<String> languages,
+    PresetDevice platform,
+  ) =>
+      (device == PresetDevice.any || device == platform) &&
+      (kind == PresetTextKind.any || kind == input) &&
+      (language.isEmpty || languages.contains(language));
 
   @override
   bool operator ==(Object other) =>
       other is PresetRule &&
-      other.auto == auto &&
+      other.device == device &&
       other.kind == kind &&
       other.language == language;
 
   @override
-  int get hashCode => Object.hash(auto, kind, language);
+  int get hashCode => Object.hash(device, kind, language);
 }
 
 /// A set of dictionaries, in the order their tabs appear.
@@ -152,12 +177,14 @@ class Preset {
   final String name;
   final List<String> dictionaryIds;
   final PresetRule rule;
+  final bool enabled;
 
   const Preset({
     required this.id,
     required this.name,
     this.dictionaryIds = const [],
     this.rule = const PresetRule(),
+    this.enabled = true,
   });
 
   factory Preset.fromJson(Map<String, dynamic> json) => Preset(
@@ -166,6 +193,7 @@ class Preset {
     dictionaryIds: [
       for (final id in json["dictionaries"] as List? ?? const []) "$id",
     ],
+    enabled: json["enabled"] as bool? ?? true,
     rule: json["rule"] is Map
         ? PresetRule.fromJson((json["rule"] as Map).cast<String, dynamic>())
         : const PresetRule(),
@@ -175,6 +203,7 @@ class Preset {
     "id": id,
     "name": name,
     "dictionaries": dictionaryIds,
+    "enabled": enabled,
     "rule": rule.toJson(),
   };
 
@@ -182,29 +211,24 @@ class Preset {
     String? name,
     List<String>? dictionaryIds,
     PresetRule? rule,
+    bool? enabled,
   }) => Preset(
     id: id,
     name: name ?? this.name,
     dictionaryIds: dictionaryIds ?? this.dictionaryIds,
+    enabled: enabled ?? this.enabled,
     rule: rule ?? this.rule,
   );
 }
 
 /// Everything the user set up. Immutable: every change makes a new one.
 class Library {
-  static const formatVersion = 1;
+  static const formatVersion = 2;
 
   final List<DictionaryEntry> dictionaries;
   final List<Preset> presets;
 
-  /// The preset in use. Null shows every enabled dictionary.
-  final String? currentPresetId;
-
-  const Library({
-    this.dictionaries = const [],
-    this.presets = const [],
-    this.currentPresetId,
-  });
+  const Library({this.dictionaries = const [], this.presets = const []});
 
   static const empty = Library();
 
@@ -222,19 +246,17 @@ class Library {
     return null;
   }
 
-  Preset? get currentPreset =>
-      currentPresetId == null ? null : preset(currentPresetId!);
+  /// List order is priority. The active choice belongs only to the lookup.
+  List<Preset> matchingPresets(
+    PresetTextKind input,
+    Set<String> languages,
+    PresetDevice device,
+  ) => [
+    for (final p in presets)
+      if (p.enabled && p.rule.fits(input, languages, device)) p,
+  ];
 
-  /// The tabs to show: the current preset's enabled dictionaries in its
-  /// order, or every enabled dictionary when no preset is in use.
-  List<DictionaryEntry> get lookupDictionaries {
-    final preset = currentPreset;
-    if (preset == null) {
-      return [
-        for (final d in dictionaries)
-          if (d.enabled) d,
-      ];
-    }
+  List<DictionaryEntry> dictionariesFor(Preset preset) {
     return [
       for (final id in preset.dictionaryIds)
         if (dictionary(id) case final d? when d.enabled) d,
@@ -252,12 +274,7 @@ class Library {
         if (item is Map && item["id"] is String)
           Preset.fromJson(item.cast<String, dynamic>()),
     ];
-    final current = json["currentPreset"] as String?;
-    return Library(
-      dictionaries: dictionaries,
-      presets: presets,
-      currentPresetId: presets.any((p) => p.id == current) ? current : null,
-    );
+    return Library(dictionaries: dictionaries, presets: presets);
   }
 
   Map<String, dynamic> toJson() => {
@@ -265,7 +282,6 @@ class Library {
     "version": formatVersion,
     "dictionaries": [for (final d in dictionaries) d.toJson()],
     "presets": [for (final p in presets) p.toJson()],
-    if (currentPresetId != null) "currentPreset": currentPresetId,
   };
 
   String encode() => const JsonEncoder.withIndent(" ").convert(toJson());
@@ -276,13 +292,9 @@ class Library {
   Library copyWith({
     List<DictionaryEntry>? dictionaries,
     List<Preset>? presets,
-    String? Function()? currentPresetId,
   }) => Library(
     dictionaries: dictionaries ?? this.dictionaries,
     presets: presets ?? this.presets,
-    currentPresetId: currentPresetId != null
-        ? currentPresetId()
-        : this.currentPresetId,
   );
 
   // Changes. Each returns a new library.
@@ -329,10 +341,28 @@ class Library {
       for (final p in presets)
         if (p.id != id) p,
     ],
-    currentPresetId: () => currentPresetId == id ? null : currentPresetId,
   );
 
-  Library selectPreset(String? id) => copyWith(
-    currentPresetId: () => id != null && preset(id) == null ? null : id,
-  );
+  Library movePreset(int from, int to) {
+    final next = [...presets];
+    next.insert(to, next.removeAt(from));
+    return copyWith(presets: next);
+  }
+
+  Library duplicatePreset(Preset source, String suffix) {
+    var name = "${source.name} $suffix";
+    var number = 2;
+    while (presets.any((p) => p.name == name)) {
+      name = "${source.name} $suffix ${number++}";
+    }
+    return addPreset(
+      Preset(
+        id: newId(),
+        name: name,
+        rule: source.rule,
+        enabled: source.enabled,
+        dictionaryIds: [...source.dictionaryIds],
+      ),
+    );
+  }
 }

@@ -7,6 +7,9 @@ environment:
   sdk: ^3.14.3
 
 dependencies:
+  dict_reader: ^1.7.1
+  flutter_secure_storage: ^10.0.0
+  html: ^0.15.7
   file_selector: ^1.1.0
   flutter:
     sdk: flutter
@@ -27,9 +30,14 @@ flutter:
   assets:
     - assets/about.webp
     - assets/icon.png
+    - assets/languages.json.gz
+    - assets/lemmas/
     - assets/ornament.png
 
 dependency_overrides:
+  # Upstream DPAPI implementation without the legacy ATL migration plugin.
+  flutter_secure_storage_windows:
+    path: packages/flutter_secure_storage_windows
   # No web view on Linux for now; see packages/no_linux_webview.
   flutter_inappwebview_linux:
     path: packages/no_linux_webview

@@ -5,6 +5,19 @@
 import "package:dictbund/ui/theme.dart";
 import "package:material_ui/material_ui.dart";
 
+class BookLogo extends StatelessWidget {
+  const BookLogo({super.key});
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    "assets/about.webp",
+    width: 52,
+    height: 52,
+    fit: BoxFit.contain,
+    filterQuality: FilterQuality.medium,
+    semanticLabel: "DictBund",
+  );
+}
+
 /// The small terracotta starburst (assets/ornament.png), shown as it is.
 class Ornament extends StatelessWidget {
   final double size;
@@ -48,14 +61,14 @@ class EmptyState extends StatelessWidget {
   final String title;
   final String? message;
   final List<Widget> actions;
-  final bool ornament;
+  final Widget? ornament;
 
   const EmptyState({
     super.key,
     required this.title,
     this.message,
     this.actions = const [],
-    this.ornament = true,
+    this.ornament = const Ornament(),
   });
 
   @override
@@ -70,7 +83,7 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (ornament) ...[const Ornament(), const SizedBox(height: 20)],
+              if (ornament != null) ...[ornament!, const SizedBox(height: 20)],
               Text(
                 title,
                 style: theme.textTheme.headlineSmall,

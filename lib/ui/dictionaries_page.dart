@@ -11,6 +11,7 @@ import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
+import "package:path/path.dart" as p;
 
 String kindName(Strings s, DictionaryKind kind) => switch (kind) {
   DictionaryKind.web => s.kindWeb,
@@ -20,9 +21,15 @@ String kindName(Strings s, DictionaryKind kind) => switch (kind) {
 };
 
 /// The site a dictionary opens, for the line under its name.
-String siteOf(DictionaryEntry dictionary) {
+String siteOf(DictionaryEntry dictionary, Strings s) {
   final web = dictionary.web;
-  if (web == null) return "";
+  if (web == null) return p.basename(dictionary.mdx?.path ?? "");
+  if (web.api case final api?) {
+    return [
+      api.provider.isEmpty ? s.defaultService : api.provider,
+      api.model,
+    ].where((v) => v.isNotEmpty).join(" · ");
+  }
   final uri = Uri.tryParse(web.urlTemplate.replaceAll("<word>", "word"));
   return uri?.host.replaceFirst(RegExp(r"^www\."), "") ?? "";
 }
@@ -109,12 +116,9 @@ class _DictionaryList extends ConsumerWidget {
                       if (i > 0) const Divider(indent: 16, endIndent: 16),
                       ListTile(
                         title: Text(d.name),
-                        subtitle: Text(d.enabled ? siteOf(d) : s.disabled),
-                        onTap: d.web == null
-                            ? null
-                            : () => unawaited(
-                                openDictionaryForm(context, existing: d),
-                              ),
+                        subtitle: Text(d.enabled ? siteOf(d, s) : s.disabled),
+                        onTap: () =>
+                            unawaited(openDictionaryForm(context, existing: d)),
                         trailing: Switch(
                           value: d.enabled,
                           onChanged: (on) => unawaited(

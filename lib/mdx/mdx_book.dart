@@ -1,0 +1,163 @@
+import "dart:convert";
+import "dart:typed_data";
+
+import "package:dictbund/data/library.dart";
+import "package:dict_reader/dict_reader.dart";
+import "package:html/dom.dart";
+import "package:html/parser.dart" as html;
+import "package:path/path.dart" as p;
+
+class MdxBook {
+  final MdxFiles files;
+  MdxBook(this.files);
+  final _readers = <String, DictReader>{};
+  Future<void> _tail = Future.value();
+  bool _closed = false;
+
+  Future<DictReader> _open(String path) async {
+    if (_closed) throw StateError("Closed");
+    final existing = _readers[path];
+    if (existing != null) return existing;
+    final reader = DictReader(path);
+    try {
+      await reader.initDict();
+      return _readers[path] = reader;
+    } catch (_) {
+      await reader.close();
+      rethrow;
+    }
+  }
+
+  // Serialise reads: a reader shares its file cursor across records.
+  Future<String?> lookup(String word) {
+    final next = _tail.then((_) async {
+      final reader = await _open(files.path);
+      final entries = await _resolve(reader, word, {});
+      if (entries.isEmpty) return null;
+      return renderArticle(entries.join("<hr>"), _resource);
+    });
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<List<String>> _resolve(
+    DictReader reader,
+    String query,
+    Set<String> seen,
+  ) async {
+    if (seen.length >= 12 || !seen.add(query)) return [];
+    final entries = await reader.lookup(query);
+    final result = <String>[];
+    for (final entry in entries) {
+      final text = (await entry.readText()).replaceAll("\u0000", "").trim();
+      if (text.startsWith("@@@LINK=")) {
+        result.addAll(await _resolve(reader, text.substring(8).trim(), seen));
+      } else if (text.isNotEmpty) {
+        result.add(text);
+      }
+    }
+    return result;
+  }
+
+  Future<Uint8List?> _resource(String path) async {
+    for (final file in files.resources) {
+      final data = await (await _open(file)).getResource(path);
+      if (data != null) return data;
+    }
+    return null;
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    await _tail;
+    for (final reader in _readers.values) {
+      await reader.close();
+    }
+    _readers.clear();
+  }
+}
+
+const _types = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".opus": "audio/ogg",
+};
+
+/// Only serve embedded data or MDD assets. A dictionary cannot turn a
+/// relative path into a request for another file on the device.
+Future<String> renderArticle(
+  String source,
+  Future<Uint8List?> Function(String) read,
+) async {
+  final doc = html.parse(source);
+  for (final el in doc.querySelectorAll(
+    "script,iframe,object,embed,base,meta,form,frame,video",
+  )) {
+    el.remove();
+  }
+  for (final el in doc.querySelectorAll("*")) {
+    el.attributes.removeWhere(
+      (k, _) => k.toString().startsWith("on") || k == "srcset" || k == "ping",
+    );
+  }
+  for (final el in doc.querySelectorAll("img,link,a,audio,source")) {
+    final link = el.localName == "a" || el.localName == "link";
+    final raw = el.attributes.remove(link ? "href" : "src") ?? "";
+    if (raw.isEmpty) continue;
+    if (raw.startsWith("data:image/") && el.localName == "img") {
+      el.attributes["src"] = raw;
+      continue;
+    }
+    if (raw.startsWith("entry://") && el.localName == "a") {
+      el.attributes["href"] = raw;
+      continue;
+    }
+    final sound = raw.startsWith("sound://");
+    if (el.localName == "a" && !sound) continue;
+    final name = sound ? raw.substring(8) : raw;
+    if (name.contains("://")) continue;
+    String path;
+    try {
+      path = Uri.decodeComponent(name.split("#").first.split("?").first);
+    } on FormatException {
+      continue;
+    }
+    final ext = p.extension(path).toLowerCase();
+    if (el.localName == "link") {
+      if (ext == ".css") {
+        final css = await read(path);
+        if (css != null) {
+          el.replaceWith(
+            Element.tag("style")
+              ..text = utf8
+                  .decode(css, allowMalformed: true)
+                  .replaceAll(RegExp("</style", caseSensitive: false), ""),
+          );
+        }
+      }
+      continue;
+    }
+    final mime = _types[ext];
+    if (mime == null) continue;
+    final bytes = await read(path);
+    if (bytes == null) continue;
+    final target = sound ? Element.tag("audio") : el;
+    if (sound) el.replaceWith(target);
+    if (target.localName == "audio") target.attributes["controls"] = "";
+    target.attributes["src"] = "data:$mime;base64,${base64Encode(bytes)}";
+  }
+  return """<!doctype html><html><head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{padding:8px;font:16px/1.6 sans-serif;overflow-wrap:anywhere}img,audio{max-width:100%}audio{vertical-align:middle;height:32px}</style>
+${doc.head!.innerHtml}</head><body>${doc.body!.innerHtml}</body></html>""";
+}

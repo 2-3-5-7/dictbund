@@ -5,8 +5,7 @@ import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/web_config.dart";
-import "package:dictbund/state/providers.dart";
-import "package:dictbund/ui/actions.dart";
+import "package:dictbund/data/language_detector.dart";
 import "package:flutter_test/flutter_test.dart";
 
 DictionaryEntry web(String id, {bool enabled = true}) => DictionaryEntry(
@@ -17,6 +16,9 @@ DictionaryEntry web(String id, {bool enabled = true}) => DictionaryEntry(
 );
 
 void main() {
+  final detector = LanguageDetector.fromBytes(
+    File("assets/languages.json.gz").readAsBytesSync(),
+  );
   group("Library", () {
     test("round-trips through JSON", () {
       final library = Library.empty
@@ -28,18 +30,17 @@ void main() {
               name: "Words",
               dictionaryIds: ["b", "a"],
               rule: PresetRule(
-                auto: true,
+                device: PresetDevice.desktop,
                 kind: PresetTextKind.word,
                 language: "de",
               ),
             ),
-          )
-          .selectPreset("p");
+          );
       final back = Library.decode(library.encode());
       expect(back.dictionaries.map((d) => d.id), ["a", "b"]);
       expect(back.dictionary("b")!.enabled, isFalse);
-      expect(back.currentPreset!.dictionaryIds, ["b", "a"]);
-      expect(back.currentPreset!.rule, library.currentPreset!.rule);
+      expect(back.presets.single.dictionaryIds, ["b", "a"]);
+      expect(back.presets.single.rule, library.presets.single.rule);
     });
 
     test("lookup follows the preset order and skips disabled", () {
@@ -50,8 +51,7 @@ void main() {
           .addPreset(
             const Preset(id: "p", name: "P", dictionaryIds: ["c", "b", "a"]),
           );
-      expect(library.lookupDictionaries.map((d) => d.id), ["a", "c"]);
-      expect(library.selectPreset("p").lookupDictionaries.map((d) => d.id), [
+      expect(library.dictionariesFor(library.presets.single).map((d) => d.id), [
         "c",
         "a",
       ]);
@@ -68,19 +68,13 @@ void main() {
       expect(library.preset("p")!.dictionaryIds, ["b"]);
     });
 
-    test("removing the current preset clears it", () {
-      final library = Library.empty
-          .addPreset(const Preset(id: "p", name: "P"))
-          .selectPreset("p")
-          .removePreset("p");
-      expect(library.currentPresetId, isNull);
-    });
-
-    test("a missing current preset is dropped on load", () {
+    test("legacy choices are not persisted", () {
       final library = Library.decode(
-        '{"format":"dictbund-library","version":1,"currentPreset":"gone"}',
+        '{"version":1,"currentPreset":"p","presets":[{"id":"p","rule":{"auto":false}}]}',
       );
-      expect(library.currentPresetId, isNull);
+      expect(library.presets.single.enabled, isTrue);
+      expect(library.toJson(), isNot(contains("currentPreset")));
+      expect(library.removePreset("p").presets, isEmpty);
     });
   });
 
@@ -89,7 +83,7 @@ void main() {
       final first = addBuiltIns(Library.empty);
       expect(first.addedDictionaries, greaterThan(15));
       expect(first.addedPresets, 3);
-      expect(first.library.currentPreset!.name, "德语查词");
+      expect(first.library.presets.first.name, "德语查词");
       for (final preset in first.library.presets) {
         expect(preset.dictionaryIds, isNotEmpty);
         for (final id in preset.dictionaryIds) {
@@ -107,18 +101,90 @@ void main() {
       }
     });
 
-    test("auto presets pick words and sentences", () {
+    test("offline detection, ambiguous priority and unknown language", () {
       final library = addBuiltIns(Library.empty).library;
-      String? pick(Library l, String text) => autoPresetFor(l, text, "de");
-      final sentence = pick(library, "Ich habe heute keine Zeit.");
-      expect(library.preset(sentence!)!.name, "德语查句");
-      final moved = library.selectPreset(sentence);
-      expect(moved.preset(pick(moved, "Haus")!)!.name, "德语查词");
-      // A preset chosen by hand stays.
-      final manual = library.presets.firstWhere((p) => !p.rule.auto);
-      expect(pick(library.selectPreset(manual.id), "Haus"), isNull);
-      // Another study language fits no built-in preset.
-      expect(autoPresetFor(library, "Haus", "fr"), isNull);
+      List<String> pick(Library l, String text) => l
+          .matchingPresets(
+            PresetTextKind.forText(text),
+            detector.detect(text),
+            PresetDevice.desktop,
+          )
+          .map((p) => p.name)
+          .toList();
+      expect(pick(library, " Ich habe heute keine Zeit. "), ["德语查句"]);
+      expect(pick(library, "Guten Morgen"), ["德语查句"]);
+      expect(pick(library, "HAUS"), ["德语查词"]);
+      expect(pick(library, "house"), ["英德查词"]);
+      expect(pick(library, "Gift"), ["德语查词", "英德查词"]);
+      expect(pick(library.movePreset(2, 0), "Gift"), ["英德查词", "德语查词"]);
+      expect(pick(library, "123"), isEmpty);
+      expect(pick(library, "bonjour"), isEmpty);
+      expect(pick(library, "good morning"), isEmpty);
+      expect(detector.detect("你好"), {"zh"});
+      expect(detector.detect("食べる"), {"ja"});
+      expect(detector.detect("안녕"), {"ko"});
+      expect(detector.detect("привет"), {"ru"});
+      expect(detector.detect("Donaudampfschifffahrt"), contains("de"));
+    });
+
+    test("word and sentence rules agree with chat prompts", () {
+      const chat = WebDictionaryChat(
+        inputSelector: "textarea",
+        prompt: "W",
+        translationPrompt: "S",
+      );
+      for (final input in ["Hallo!", "  E-Mail  ", "你好。"]) {
+        expect(PresetTextKind.forText(input), PresetTextKind.word);
+        expect(chat.promptFor(input), "W");
+      }
+      for (final input in ["Guten Morgen", "a\nb", "a\tb"]) {
+        expect(PresetTextKind.forText(input), PresetTextKind.sentence);
+        expect(chat.promptFor(input), "S");
+      }
+    });
+
+    test("enabled devices, duplication and priority survive saving", () {
+      const pc = Preset(
+        id: "pc",
+        name: "PC",
+        dictionaryIds: ["a"],
+        rule: PresetRule(device: PresetDevice.desktop),
+      );
+      const off = Preset(id: "off", name: "off", enabled: false);
+      final copied = Library.empty
+          .addPreset(off)
+          .addPreset(pc)
+          .duplicatePreset(pc, "copy");
+      final library = Library.decode(copied.movePreset(2, 0).encode());
+      expect(library.presets.first.name, "PC copy");
+      expect(library.presets.first.id, isNot(pc.id));
+      expect(library.presets.first.dictionaryIds, ["a"]);
+      expect(
+        library
+            .matchingPresets(PresetTextKind.word, {}, PresetDevice.desktop)
+            .map((p) => p.name),
+        ["PC copy", "PC"],
+      );
+      expect(
+        library.matchingPresets(PresetTextKind.word, {}, PresetDevice.mobile),
+        isEmpty,
+      );
+    });
+    test("legacy English preset gains constraints only when unchanged", () {
+      final library = addBuiltIns(Library.empty).library;
+      final manual = library.presets.last.copyWith(rule: const PresetRule());
+      final old = library.updatePreset(manual);
+      expect(
+        upgradeBuiltinRules(old).presets.last.rule,
+        library.presets.last.rule,
+      );
+      expect(
+        upgradeBuiltinRules(old.updatePreset(manual.copyWith(name: "Mine")))
+            .presets
+            .last
+            .rule,
+        const PresetRule(),
+      );
     });
   });
 
@@ -144,13 +210,13 @@ void main() {
 
     test("settings save and load", () async {
       final store = FileSettingsStore.inDirectory(dir);
-      expect((await store.load()).appearance, Appearance.system);
-      await store.save(
-        const AppSettings(appearance: Appearance.dark, studyLanguage: "fr"),
-      );
-      final back = await store.load();
-      expect(back.appearance, Appearance.dark);
-      expect(back.studyLanguage, "fr");
+      expect((await store.load()).dictionaryWidth, isNull);
+      final legacy = AppSettings.fromJson({
+        "studyLanguage": "fr",
+        "dictionaryWidth": 181,
+      });
+      await store.save(legacy);
+      expect((await store.load()).toJson(), {"dictionaryWidth": 181.0});
     });
   });
 
@@ -160,7 +226,7 @@ void main() {
   {"dictName": "DWDS", "windowUrl": "https://www.dwds.de/wb/<word>"},
   {"dictName": "Broken", "windowUrl": "ftp://nowhere"},
   {"dictName": "Chat", "windowUrl": "https://chat.example.com/",
-   "inputSelector": "textarea", "prompt": "Explain <word> in <language>"}
+   "inputSelector": "textarea", "prompt": "Explain <word><language>"}
 ]
 """;
 
@@ -170,20 +236,38 @@ void main() {
       expect(result.skippedInvalid, 1);
     });
 
-    test("adds only names not taken yet", () {
-      final result = parseDictionariezJson(json);
-      final first = addImported(Library.empty, result.dictionaries);
-      expect(first.added, 2);
-      final again = addImported(first.library, result.dictionaries);
-      expect(again.added, 0);
-    });
+    test(
+      "legacy prompt tokens disappear and explicit reply instructions remain",
+      () {
+        final chat = parseDictionariezJson(json).dictionaries.last.config.chat!;
+        expect(chat.promptFor("Haus"), "Explain Haus");
+        final saved = WebDictionaryChat.fromJson({
+          "input": "textarea",
+          "prompt": "<word><language> 请用中文解释",
+          "translationPrompt": "Translate <word><language> into English.",
+        });
+        expect(saved.promptFor("Haus"), "Haus 请用中文解释");
+        expect(
+          saved.promptFor("Wie geht es dir?"),
+          "Translate Wie geht es dir? into English.",
+        );
+        expect(
+          WebDictionaryApi.fromJson({"prompt": "<word><language>"})
+              .promptFor("Haus"),
+          "Haus",
+        );
+      },
+    );
 
-    test("fills the study language into questions", () {
-      const chat = WebDictionaryChat(
-        inputSelector: "textarea",
-        prompt: "Explain <word> in <language>",
+    test("web queries encode spaces and punctuation", () {
+      final config = WebDictionaryConfig.fromJson({
+        "url": "https://example.org/<word>",
+        "space": "+",
+      });
+      expect(
+        config.urlFor("  eins  + zwei "),
+        "https://example.org/eins%20%2B%20zwei",
       );
-      expect(chat.promptFor("Haus", language: "de"), "Explain Haus in German");
     });
   });
 }

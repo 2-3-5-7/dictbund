@@ -1,7 +1,10 @@
 // Where the library is kept: library.json in the app's support folder,
 // written whole and swapped in, so a crash never leaves half a file.
 
+import "dart:convert";
 import "dart:io";
+
+import "package:dictbund/data/builtin.dart";
 
 import "package:dictbund/data/library.dart";
 import "package:path/path.dart" as p;
@@ -23,7 +26,10 @@ class FileLibraryStore implements LibraryStore {
   Future<Library> load() async {
     if (!await file.exists()) return Library.empty;
     try {
-      return Library.decode(await file.readAsString());
+      final json = (jsonDecode(await file.readAsString()) as Map)
+          .cast<String, dynamic>();
+      final library = Library.fromJson(json);
+      return json["version"] == 1 ? upgradeBuiltinRules(library) : library;
     } on FormatException {
       // Keep the unreadable file for inspection and start empty.
       await file.rename("${file.path}.broken");

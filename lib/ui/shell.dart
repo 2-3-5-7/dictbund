@@ -12,9 +12,6 @@ import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
-/// Screens at least this wide get the rail instead of the bottom bar.
-const wideLayoutWidth = 720.0;
-
 class Shell extends ConsumerWidget {
   const Shell({super.key});
 
@@ -48,7 +45,11 @@ class Shell extends ConsumerWidget {
               NavigationRail(
                 selectedIndex: index,
                 onDestinationSelected: go,
-                leading: const _RailTitle(),
+                scrollable: true,
+                leading: const Padding(
+                  padding: EdgeInsets.fromLTRB(8, 8, 8, 12),
+                  child: BookLogo(),
+                ),
                 destinations: [
                   for (final (icon, selected, label) in destinations)
                     NavigationRailDestination(
@@ -77,32 +78,6 @@ class Shell extends ConsumerWidget {
               selectedIcon: Icon(selected),
               label: label,
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RailTitle extends StatelessWidget {
-  const _RailTitle();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 12, 8, 20),
-      child: Column(
-        children: [
-          const Ornament(size: 28),
-          const SizedBox(height: 8),
-          Text(
-            "DictBund",
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontFamily: headingFonts.first,
-              fontFamilyFallback: headingFonts.skip(1).toList(),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
         ],
       ),
     );

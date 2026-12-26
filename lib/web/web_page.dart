@@ -16,6 +16,7 @@ import "package:dictbund/data/web_config.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/web/ad_hosts.dart";
 import "package:dictbund/web/chat_script.dart";
+import "package:dictbund/web/css_preview.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
@@ -61,29 +62,6 @@ List<ContentBlocker> _adContentBlockers() => [
       action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
     ),
 ];
-
-/// Script that adds [css] as a style sheet, adding it again if the page
-/// replaces the document head.
-String webDictionaryStyleScript(String css, {required String id}) {
-  final encoded = jsonEncode(css);
-  final encodedId = jsonEncode(id);
-  return """
-(function() {
-  var css = $encoded;
-  var id = $encodedId;
-  function add() {
-    if (document.getElementById(id)) return;
-    var style = document.createElement('style');
-    style.id = id;
-    style.textContent = css;
-    (document.head || document.documentElement).appendChild(style);
-  }
-  add();
-  document.addEventListener('DOMContentLoaded', add);
-  new MutationObserver(add).observe(document.documentElement, {childList: true});
-})();
-""";
-}
 
 /// Script that removes ad elements the style sheet cannot hide well
 /// (iframes that keep their space, nodes added later).
@@ -142,15 +120,15 @@ enum ChatStatus { filling, filled, noInput, fillFailed, sending, sent }
 class WebDictionaryPage extends StatefulWidget {
   final String word;
   final DictionaryEntry dictionary;
-  final bool dark;
-  final String studyLanguage;
+
+  /// Only the user-opened Windows CSS workbench supplies this controller.
+  final CssPreview? preview;
 
   const WebDictionaryPage({
     super.key,
     required this.word,
     required this.dictionary,
-    required this.dark,
-    required this.studyLanguage,
+    this.preview,
   });
 
   @override
@@ -196,9 +174,6 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
     }
   }
 
-  String _question(WebDictionaryChat chat) =>
-      chat.promptFor(widget.word, language: widget.studyLanguage);
-
   /// Opens the chat page again, which starts a new conversation on most
   /// sites, and fills the question once it has loaded.
   void _restartChat() {
@@ -214,7 +189,7 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
   Map<String, Object> _chatOptions(WebDictionaryChat chat) =>
       webDictionaryChatOptions(
         token: _chatToken,
-        text: _question(chat),
+        text: chat.promptFor(widget.word),
         inputSelector: chat.inputSelector,
         submitSelector: chat.submitSelector,
         richEditor: chat.richEditor,
@@ -310,12 +285,13 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
     // Windows has none, so there each request is checked before it goes.
     final interceptAds = _config.adBlock && _isWindows;
     return InAppWebView(
-      key: ValueKey("web-${widget.dictionary.id}-${widget.dark}"),
+      key: ValueKey((widget.dictionary.id, _config.css, _config.adBlock)),
       webViewEnvironment: environment,
       initialUrlRequest: URLRequest(url: WebUri(url)),
       initialUserScripts: _userScripts(),
       initialSettings: InAppWebViewSettings(
-        algorithmicDarkeningAllowed: widget.dark && _config.autoDarkMode,
+        isInspectable: _isWindows && widget.preview != null,
+        algorithmicDarkeningAllowed: false,
         supportMultipleWindows: false,
         javaScriptCanOpenWindowsAutomatically: false,
         mediaPlaybackRequiresUserGesture: true,
@@ -343,6 +319,7 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
       },
       onWebViewCreated: (controller) {
         _controller = controller;
+        widget.preview?.attach(controller);
         if (_config.isChat) {
           controller.addJavaScriptHandler(
             handlerName: "WebDictionaryChat",
@@ -350,8 +327,18 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
           );
         }
       },
+      onLoadStart: (controller, url) => widget.preview?.loading(),
       onLoadStop: (controller, url) async {
-        if (_config.isChat) await _fill(controller);
+        if (widget.preview case final preview?) {
+          await preview.loaded();
+          return;
+        }
+        if (_config.css.trim().isNotEmpty) {
+          await controller.evaluateJavascript(
+            source: webDictionaryStyleScript(_config.css, id: "dictbund-css"),
+          );
+        }
+        if (mounted && _config.isChat) await _fill(controller);
       },
     );
   }

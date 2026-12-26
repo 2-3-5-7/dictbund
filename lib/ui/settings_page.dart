@@ -1,43 +1,20 @@
-// Settings: appearance, the study language, and About.
-
 import "dart:async";
 
-import "package:dictbund/data/settings.dart";
-import "package:dictbund/state/providers.dart";
+import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
-import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
 const appVersion = "0.1.0";
 
-class SettingsPage extends ConsumerStatefulWidget {
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
-
-  @override
-  ConsumerState<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  late final _language = TextEditingController(
-    text: ref.read(settingsProvider).studyLanguage,
-  );
-
-  @override
-  void dispose() {
-    _language.dispose();
-    super.dispose();
-  }
-
-  Future<void> _change(AppSettings Function(AppSettings) update) =>
-      ref.read(settingsProvider.notifier).change(update);
 
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final theme = Theme.of(context);
-    final settings = ref.watch(settingsProvider);
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
       child: Text(text, style: theme.textTheme.titleMedium),
@@ -50,36 +27,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
-              heading(s.appearance),
-              SegmentedButton<Appearance>(
-                segments: [
-                  ButtonSegment(
-                    value: Appearance.system,
-                    label: Text(s.appearanceSystem),
-                  ),
-                  ButtonSegment(
-                    value: Appearance.light,
-                    label: Text(s.appearanceLight),
-                  ),
-                  ButtonSegment(
-                    value: Appearance.dark,
-                    label: Text(s.appearanceDark),
-                  ),
-                ],
-                selected: {settings.appearance},
-                onSelectionChanged: (v) => unawaited(
-                  _change((old) => old.copyWith(appearance: v.first)),
-                ),
-              ),
-              heading(s.studyLanguage),
-              TextField(
-                controller: _language,
-                decoration: InputDecoration(helperText: s.studyLanguageHelp),
-                onChanged: (v) => unawaited(
-                  _change(
-                    (old) =>
-                        old.copyWith(studyLanguage: v.trim().toLowerCase()),
-                  ),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.smart_toy_outlined),
+                  title: Text(s.apiSettings),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openApiSettings(context),
                 ),
               ),
               heading(s.about),

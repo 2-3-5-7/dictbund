@@ -1,0 +1,59 @@
+Simplemma 2.0.0
+Adrien Barbaresi, Juanjo Diaz and contributors
+https://github.com/adbar/simplemma
+
+The German and English lexical data have been re-indexed into compressed
+blocks for offline lookups. German fallback rules adapted from the local
+Simplemma Cloudflare port, cf_project/lemmatizer.js. The MIT license for
+code does not replace the respective database licenses.
+
+MIT License
+
+Copyright (c) 2021, Adrien Barbaresi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+
+
+The software is licensed under the MIT license. For information on the
+licenses of the linguistic information databases, see the `licenses` folder.
+
+The surface lookups (non-greedy mode) rely on lemmatization lists derived
+from the following sources, listed in order of relative importance:
+
+-   [Lemmatization
+    lists](https://github.com/michmech/lemmatization-lists) by Michal
+    Měchura (Open Database License)
+-   Wiktionary entries packaged by the [Kaikki
+    project](https://kaikki.org/)
+-   [FreeLing project](https://github.com/TALP-UPC/FreeLing)
+-   [spaCy lookups
+    data](https://github.com/explosion/spacy-lookups-data)
+-   [Unimorph Project](https://unimorph.github.io/)
+-   [Wikinflection
+    corpus](https://github.com/lenakmeth/Wikinflection-Corpus) by Eleni
+    Metheniti (CC BY 4.0 License)
+
+
+
+https://opendatacommons.org/licenses/odbl/1-0/
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by-sa/4.0/
+https://github.com/TALP-UPC/FreeLing/blob/master/COPYING
