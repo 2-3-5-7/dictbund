@@ -1,4 +1,4 @@
-// Actions shared by several pages: adding the built-in set, the "Add"
+// Actions shared by several pages: snackbar notifications, the "Add"
 // sheet with every kind of dictionary, and scanning local MDX folders.
 
 import "dart:async";
@@ -16,18 +16,6 @@ void tell(BuildContext context, String message) {
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
-}
-
-Future<void> addBuiltInsAndTell(BuildContext context, WidgetRef ref) async {
-  final s = Strings.of(context);
-  final result = await ref.read(libraryProvider.notifier).addBuiltIns();
-  if (!context.mounted) return;
-  tell(
-    context,
-    result.addedDictionaries == 0 && result.addedPresets == 0
-        ? s.builtInsAlreadyThere
-        : s.builtInsAdded(result.addedDictionaries, result.addedPresets),
-  );
 }
 
 /// Scans [folders] for MDX/MDD dictionaries and incrementally reconciles them

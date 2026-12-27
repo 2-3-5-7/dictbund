@@ -4,8 +4,6 @@
 import "dart:convert";
 import "dart:io";
 
-import "package:dictbund/data/builtin.dart";
-
 import "package:dictbund/data/library.dart";
 import "package:path/path.dart" as p;
 
@@ -28,11 +26,7 @@ class FileLibraryStore implements LibraryStore {
     try {
       final json = (jsonDecode(await file.readAsString()) as Map)
           .cast<String, dynamic>();
-      final library = Library.fromJson(json);
-      final withRules = json["version"] == 1
-          ? upgradeBuiltinRules(library)
-          : library;
-      return upgradeBuiltinCss(withRules);
+      return Library.fromJson(json);
     } on FormatException {
       // Keep the unreadable file for inspection and start empty.
       await file.rename("${file.path}.broken");

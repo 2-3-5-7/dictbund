@@ -11,6 +11,7 @@ import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/strings.dart";
+import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
@@ -75,9 +76,9 @@ class DictionariesPage extends ConsumerWidget {
               message: s.noDictionariesMessage,
               actions: [
                 FilledButton(
-                  key: const ValueKey("dictionariesAddBuiltIns"),
-                  onPressed: () => unawaited(addBuiltInsAndTell(context, ref)),
-                  child: Text(s.addBuiltIns),
+                  key: const ValueKey("dictionariesOpenSync"),
+                  onPressed: () => unawaited(openSyncPage(context)),
+                  child: Text(s.importFromSync),
                 ),
                 OutlinedButton(
                   onPressed: () =>

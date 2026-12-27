@@ -16,8 +16,7 @@ class Strings {
   final String presetLabel;
   final String noDictionariesTitle;
   final String noDictionariesMessage;
-  final String addBuiltIns;
-  final String addBuiltInsHint;
+  final String importFromSync;
   final String addDictionary;
   final String lookupHintTitle;
   final String lookupHintMessage;
@@ -93,8 +92,6 @@ class Strings {
   final String mdxInvalid;
   final String mdxPick;
   final String mdxMissing;
-  final String Function(int dictionaries, int presets) builtInsAdded;
-  final String builtInsAlreadyThere;
   final String newWebDictionary;
   final String newChatDictionary;
   final String newApiDictionary;
@@ -273,8 +270,7 @@ class Strings {
     required this.presetLabel,
     required this.noDictionariesTitle,
     required this.noDictionariesMessage,
-    required this.addBuiltIns,
-    required this.addBuiltInsHint,
+    required this.importFromSync,
     required this.addDictionary,
     required this.lookupHintTitle,
     required this.lookupHintMessage,
@@ -349,8 +345,6 @@ class Strings {
     required this.mdxInvalid,
     required this.mdxPick,
     required this.mdxMissing,
-    required this.builtInsAdded,
-    required this.builtInsAlreadyThere,
     required this.newWebDictionary,
     required this.newChatDictionary,
     required this.newApiDictionary,
@@ -532,9 +526,8 @@ class Strings {
     searchHint: "输入单词或句子",
     presetLabel: "预设",
     noDictionariesTitle: "还没有词典",
-    noDictionariesMessage: "先加一组内置词典就能查了：德语查词、德语查句和英德查词，都配好了预设。",
-    addBuiltIns: "添加内置词典",
-    addBuiltInsHint: "德语、英德的网页词典和 AI 网页词典，外加 3 个预设",
+    noDictionariesMessage: "从备份或 GitHub 同步导入你的词典配置，或者手动添加词典。",
+    importFromSync: "从备份 / 同步导入",
     addDictionary: "添加词典",
     lookupHintTitle: "想查点什么？",
     lookupHintMessage: "输入单词或句子，按回车自动匹配预设。",
@@ -610,8 +603,6 @@ class Strings {
     mdxInvalid: "词典或资源文件无法读取，请检查路径和文件格式。",
     mdxPick: "请选择一本 MDX 词典和可选的 MDD 资源。",
     mdxMissing: "这本词典未收录该词。",
-    builtInsAdded: (d, p) => "加了 $d 个词典、$p 个预设",
-    builtInsAlreadyThere: "内置词典都已经在了",
     newWebDictionary: "新建网页词典",
     newChatDictionary: "新建 AI 网页词典",
     newApiDictionary: "新建 AI API 词典",
@@ -790,9 +781,8 @@ class Strings {
     searchHint: "Type a word or a sentence",
     presetLabel: "Preset",
     noDictionariesTitle: "No dictionaries yet",
-    noDictionariesMessage: "Add the built-in set to start: German words, German sentences and English to German, with presets ready.",
-    addBuiltIns: "Add built-in dictionaries",
-    addBuiltInsHint: "German and English–German web dictionaries and AI pages, plus 3 presets",
+    noDictionariesMessage: "Import your setup from a backup or GitHub sync, or add dictionaries manually.",
+    importFromSync: "Import / Sync",
     addDictionary: "Add a dictionary",
     lookupHintTitle: "What would you like to look up?",
     lookupHintMessage:
@@ -873,8 +863,6 @@ class Strings {
     mdxInvalid: "Cannot read this dictionary or resource. Check its location and format.",
     mdxPick: "Select one MDX and optional MDD files.",
     mdxMissing: "No entry for this word.",
-    builtInsAdded: (d, p) => "Added $d dictionaries and $p presets",
-    builtInsAlreadyThere: "The built-in dictionaries are all here already",
     newWebDictionary: "New web dictionary",
     newChatDictionary: "New AI web dictionary",
     newApiDictionary: "New AI API dictionary",

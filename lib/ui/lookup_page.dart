@@ -16,6 +16,7 @@ import "package:dictbund/ui/mdx_result.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/language_picker.dart";
 import "package:dictbund/ui/strings.dart";
+import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:dictbund/web/preload_window.dart";
 import "package:dictbund/web/web_page.dart";
@@ -197,9 +198,9 @@ class _LookupPageState extends ConsumerState<LookupPage> {
         message: s.noDictionariesMessage,
         actions: [
           FilledButton(
-            key: const ValueKey("lookupAddBuiltIns"),
-            onPressed: () => unawaited(addBuiltInsAndTell(context, ref)),
-            child: Text(s.addBuiltIns),
+            key: const ValueKey("lookupOpenSync"),
+            onPressed: () => unawaited(openSyncPage(context)),
+            child: Text(s.importFromSync),
           ),
           OutlinedButton(
             onPressed: () {

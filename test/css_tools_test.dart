@@ -1,5 +1,3 @@
-import "package:dictbund/data/builtin.dart";
-import "package:dictbund/data/library.dart";
 import "package:dictbund/ui/css_code_controller.dart";
 import "package:dictbund/web/css_tools.dart";
 import "package:flutter/services.dart";
@@ -90,25 +88,6 @@ void main() {
   );
 
   test(
-    "all built-in web dictionaries have Chinese comments and parse cleanly",
-    () {
-      final builtins = builtInDictionaries().where(
-        (d) => d.config.css.isNotEmpty,
-      );
-      expect(builtins.length, greaterThanOrEqualTo(15));
-      for (final d in builtins) {
-        expect(d.config.css, contains("/*"), reason: d.name);
-        // Comments should be on separate lines rather than padded with long space runs.
-        expect(d.config.css, isNot(contains("   /*")), reason: d.name);
-        final rules = parseCssRules(d.config.css);
-        expect(rules, isNotEmpty, reason: d.name);
-        // Every parsed rule should compose back to valid non-empty CSS.
-        expect(composeDebugCss(rules, const {}), isNotEmpty, reason: d.name);
-      }
-    },
-  );
-
-  test(
     "tokenizeCssForHighlight covers text exactly and distinguishes CSS tokens",
     () {
       const sample = """
@@ -149,25 +128,4 @@ void main() {
       );
     },
   );
-
-  test("upgradeBuiltinCss migrates unchanged minified built-ins only", () {
-    final library = addBuiltIns(Library.empty).library;
-    final pons = library.dictionaries.firstWhere(
-      (d) => d.name == "PONS (DE-EN)",
-    );
-    final dwds = library.dictionaries.firstWhere(
-      (d) => d.name == "DWDS (DE-DE)",
-    );
-    final oldLibrary = library
-        .updateDictionary(
-          pons.copyWith(web: pons.web!.copyWith(css: minifyCss(pons.web!.css))),
-        )
-        .updateDictionary(
-          dwds.copyWith(web: dwds.web!.copyWith(css: "body { color: red; }")),
-        );
-
-    final upgraded = upgradeBuiltinCss(oldLibrary);
-    expect(upgraded.dictionary(pons.id)!.web!.css, pons.web!.css);
-    expect(upgraded.dictionary(dwds.id)!.web!.css, "body { color: red; }");
-  });
 }

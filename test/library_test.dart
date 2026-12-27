@@ -1,6 +1,5 @@
 import "dart:io";
 
-import "package:dictbund/data/builtin.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
@@ -82,31 +81,31 @@ void main() {
     });
   });
 
-  group("built-ins", () {
-    test("adds dictionaries and presets once", () {
-      final first = addBuiltIns(Library.empty);
-      expect(first.addedDictionaries, greaterThan(15));
-      expect(first.addedPresets, 3);
-      expect(first.library.presets.first.name, "德语查词");
-      for (final preset in first.library.presets) {
-        expect(preset.dictionaryIds, isNotEmpty);
-        for (final id in preset.dictionaryIds) {
-          expect(first.library.dictionary(id), isNotNull);
-        }
-      }
-      final again = addBuiltIns(first.library);
-      expect(again.addedDictionaries, 0);
-      expect(again.addedPresets, 0);
-    });
-
-    test("every built-in dictionary has a usable address", () {
-      for (final d in builtInDictionaries()) {
-        expect(d.config.problem, isNull, reason: d.name);
-      }
-    });
-
+  group("preset matching", () {
     test("offline detection, ambiguous priority and unknown language", () {
-      final library = addBuiltIns(Library.empty).library;
+      const library = Library(
+        dictionaries: [DictionaryEntry(id: "d", name: "D")],
+        presets: [
+          Preset(
+            id: "de_word",
+            name: "德语查词",
+            dictionaryIds: ["d"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+          ),
+          Preset(
+            id: "de_sent",
+            name: "德语查句",
+            dictionaryIds: ["d"],
+            rule: PresetRule(kind: PresetTextKind.sentence, language: "de"),
+          ),
+          Preset(
+            id: "en_de",
+            name: "英德查词",
+            dictionaryIds: ["d"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "en"),
+          ),
+        ],
+      );
       List<String> pick(Library l, String text) => l
           .matchingPresets(
             PresetTextKind.forText(text),
@@ -174,22 +173,6 @@ void main() {
         isEmpty,
       );
     });
-    test("legacy English preset gains constraints only when unchanged", () {
-      final library = addBuiltIns(Library.empty).library;
-      final manual = library.presets.last.copyWith(rule: const PresetRule());
-      final old = library.updatePreset(manual);
-      expect(
-        upgradeBuiltinRules(old).presets.last.rule,
-        library.presets.last.rule,
-      );
-      expect(
-        upgradeBuiltinRules(old.updatePreset(manual.copyWith(name: "Mine")))
-            .presets
-            .last
-            .rule,
-        const PresetRule(),
-      );
-    });
   });
 
   group("stores", () {
@@ -205,29 +188,19 @@ void main() {
       expect(File("${dir.path}/library.json.tmp").existsSync(), isFalse);
     });
 
-    test(
-      "custom CSS edits on built-in dictionaries persist across reload",
-      () async {
-        final store = FileLibraryStore.inDirectory(dir);
-        final initial = addBuiltIns(Library.empty).library;
-        final pons = initial.dictionaries.firstWhere(
-          (d) => d.name == "PONS (DE-EN)",
-        );
-        const customCss = "/* 我的自定义规则 */\n.banner { display: none; }";
-        final edited = initial.updateDictionary(
-          pons.copyWith(web: pons.web!.copyWith(css: customCss)),
-        );
-        await store.save(edited);
-        final reloaded = await store.load();
-        expect(
-          reloaded.dictionaries
-              .firstWhere((d) => d.name == "PONS (DE-EN)")
-              .web!
-              .css,
-          customCss,
-        );
-      },
-    );
+    test("custom CSS edits persist across reload", () async {
+      final store = FileLibraryStore.inDirectory(dir);
+      const customCss = "/* 我的自定义规则 */\n.banner { display: none; }";
+      final dict = web("pons").copyWith(
+        web: const WebDictionaryConfig(
+          urlTemplate: "https://example.com/<word>",
+          css: customCss,
+        ),
+      );
+      await store.save(Library.empty.addDictionary(dict));
+      final reloaded = await store.load();
+      expect(reloaded.dictionary("pons")!.web!.css, customCss);
+    });
 
     test("an unreadable library is kept aside", () async {
       File("${dir.path}/library.json").writeAsStringSync("{not json");

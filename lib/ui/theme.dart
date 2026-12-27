@@ -15,6 +15,7 @@ const wideLayoutWidth = 720.0;
 class Palette {
   final Brightness brightness;
   final Color paper;
+  final Color apiCanvas;
   final Color surface;
   final Color raised;
   final Color ink;
@@ -28,6 +29,7 @@ class Palette {
   const Palette({
     required this.brightness,
     required this.paper,
+    required this.apiCanvas,
     required this.surface,
     required this.raised,
     required this.ink,
@@ -42,6 +44,7 @@ class Palette {
   static const light = Palette(
     brightness: Brightness.light,
     paper: Color(0xFFFAF6EF),
+    apiCanvas: Color(0xFFFAFBF8),
     surface: Color(0xFFFFFCF7),
     raised: Color(0xFFF3ECE1),
     ink: Color(0xFF3B2A20),

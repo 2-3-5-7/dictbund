@@ -6,7 +6,6 @@ import "dart:async";
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/data/api_cache.dart";
 import "package:dictbund/data/api_cache_store.dart";
-import "package:dictbund/data/builtin.dart" as builtin;
 import "package:dictbund/data/history.dart";
 import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/library.dart";
@@ -50,13 +49,6 @@ class LibraryNotifier extends Notifier<Library> {
     state = next;
     final store = ref.read(libraryStoreProvider);
     return _saving = _saving.then((_) => store.save(next));
-  }
-
-  /// Adds the built-in dictionaries and presets that are not there yet.
-  Future<builtin.BuiltInResult> addBuiltIns() async {
-    final result = builtin.addBuiltIns(state);
-    await change((_) => result.library);
-    return result;
   }
 }
 

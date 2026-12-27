@@ -2,7 +2,6 @@ import "dart:io";
 import "dart:typed_data";
 
 import "package:dictbund/app.dart";
-import "package:dictbund/data/builtin.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library.dart";
@@ -14,6 +13,7 @@ import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/ui/api_result.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -30,6 +30,53 @@ final analyzer = WordAnalyzer(detector, {
       ByteData.sublistView(File("assets/lemmas/$lang.bin").readAsBytesSync()),
     ),
 });
+
+Library sampleLibrary() => const Library(
+  dictionaries: [
+    DictionaryEntry(
+      id: "dwds",
+      name: "DWDS (DE-DE)",
+      web: WebDictionaryConfig(urlTemplate: "https://www.dwds.de/wb/<word>"),
+    ),
+    DictionaryEntry(
+      id: "en_de",
+      name: "Collins (EN-DE)",
+      web: WebDictionaryConfig(urlTemplate: "https://example.com/en-de/<word>"),
+    ),
+    DictionaryEntry(
+      id: "chatgpt",
+      name: "ChatGPT Definition (zh-CN)",
+      web: WebDictionaryConfig(
+        urlTemplate: "https://chatgpt.com/",
+        chat: WebDictionaryChat(
+          inputSelector: "textarea",
+          prompt: "Explain <word>",
+          translationPrompt: "Translate <word>",
+        ),
+      ),
+    ),
+  ],
+  presets: [
+    Preset(
+      id: "p_de_word",
+      name: "德语查词",
+      dictionaryIds: ["dwds"],
+      rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+    ),
+    Preset(
+      id: "p_de_sent",
+      name: "德语查句",
+      dictionaryIds: ["chatgpt"],
+      rule: PresetRule(kind: PresetTextKind.sentence, language: "de"),
+    ),
+    Preset(
+      id: "p_en_de",
+      name: "英德查词",
+      dictionaryIds: ["en_de"],
+      rule: PresetRule(kind: PresetTextKind.word, language: "en"),
+    ),
+  ],
+);
 
 Widget app(MemoryLibraryStore store) => ProviderScope(
   overrides: [
@@ -120,19 +167,6 @@ void main() {
     expect(profiles.requests, 3);
   });
 
-  test("Built-in Collins CSS is scoped to dictionary pages", () {
-    final entries = builtInDictionaries().where(
-      (e) => e.name.startsWith("Collins"),
-    );
-    expect(entries.length, 2);
-    for (final e in entries) {
-      expect(
-        e.config.css,
-        startsWith("@scope (html:has(body > main > #main_content article))"),
-      );
-      expect(e.config.css, endsWith("\n}"));
-    }
-  });
   testWidgets("settings stay light without a global language selector", (
     tester,
   ) async {
@@ -154,7 +188,7 @@ void main() {
     tester,
   ) async {
     screen(tester, 1280, 800);
-    final library = addBuiltIns(Library.empty).library.copyWith(
+    final library = sampleLibrary().copyWith(
       dictionaries: [const DictionaryEntry(id: "demo", name: "Demo")],
     );
     final store = MemoryLibraryStore(library);
@@ -186,7 +220,7 @@ void main() {
     tester,
   ) async {
     screen(tester, 360, 800);
-    final store = MemoryLibraryStore(addBuiltIns(Library.empty).library);
+    final store = MemoryLibraryStore(sampleLibrary());
     await tester.pumpWidget(app(store));
     await tester.tap(find.byKey(const ValueKey("nav_2")));
     await tester.pumpAndSettle();
@@ -239,7 +273,7 @@ void main() {
       tester,
     ) async {
       screen(tester, width, 800);
-      final store = MemoryLibraryStore(addBuiltIns(Library.empty).library);
+      final store = MemoryLibraryStore(sampleLibrary());
       await tester.pumpWidget(app(store));
       final field = find.byKey(const ValueKey("searchField"));
       final toggle = find.byKey(const ValueKey("lemmaSwitch"));
@@ -334,16 +368,22 @@ void main() {
     expect(navRect.height, searchRect.height);
   });
 
-  testWidgets("empty lookup page adds the built-ins in one tap", (
-    tester,
-  ) async {
+  testWidgets("empty lookup page opens sync import in one tap", (tester) async {
     screen(tester, 1280, 800);
     final store = MemoryLibraryStore();
     await tester.pumpWidget(app(store));
     expect(find.text("还没有词典"), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey("lookupAddBuiltIns")));
+    await tester.tap(find.byKey(const ValueKey("lookupOpenSync")));
     await tester.pumpAndSettle();
-    expect(store.library.dictionaries, isNotEmpty);
+    expect(find.byType(SyncPage), findsOneWidget);
+  });
+
+  testWidgets("sentence lookup switches preset and resizes dictionary list", (
+    tester,
+  ) async {
+    screen(tester, 1280, 800);
+    final store = MemoryLibraryStore(sampleLibrary());
+    await tester.pumpWidget(app(store));
     expect(find.byKey(const ValueKey("presetPicker")), findsNothing);
 
     // A sentence switches to the sentence preset and shows its tabs.

@@ -40,30 +40,28 @@ def monochrome(img):
     return out
 
 
-# Adaptive icon: 108dp canvas, the stack inside the 66dp safe circle.
-SAFE = 0.66 * 0.95  # of the canvas; the stack's diagonal fits the circle
-w, h = subject.size
-side_fraction = SAFE / ((w * w + h * h) ** 0.5 / max(w, h))
+# Adaptive icon: 108dp canvas; the isometric book stack is diamond-shaped so
+# 0.58 of the canvas fills ~87% of the 72dp visible viewport while staying
+# completely inside the circular mask without clipping.
+BG = (250, 251, 248, 255)  # #FAFBF8 (Claude warm off-white)
+side_fraction = 0.58
 for name, factor in DENSITIES.items():
     size = round(108 * factor)
     fg = on_canvas(size, None, side_fraction)
     fg.save(res / f"drawable-{name}/ic_launcher_foreground.png")
     monochrome(fg).save(res / f"drawable-{name}/ic_launcher_monochrome.png")
-    Image.new("RGBA", (size, size), (255, 255, 255, 255)).save(
-        res / f"drawable-{name}/ic_launcher_background.png"
-    )
-    # Legacy launcher (before Android 8): white rounded square and round.
+    # Legacy launcher (before Android 8): warm off-white rounded square & round.
     legacy = round(48 * factor)
     square = Image.new("RGBA", (legacy, legacy), (0, 0, 0, 0))
     ImageDraw.Draw(square).rounded_rectangle(
-        (0, 0, legacy - 1, legacy - 1), radius=legacy * 0.18, fill=(255, 255, 255, 255)
+        (0, 0, legacy - 1, legacy - 1), radius=legacy * 0.18, fill=BG
     )
-    square.alpha_composite(fit(subject, round(legacy * 0.80)), (round(legacy * 0.10),) * 2)
+    square.alpha_composite(fit(subject, round(legacy * 0.86)), (round(legacy * 0.07),) * 2)
     for icon in ("ic_launcher.png",):
         square.save(res / f"mipmap-{name}/{icon}")
     round_icon = Image.new("RGBA", (legacy, legacy), (0, 0, 0, 0))
-    ImageDraw.Draw(round_icon).ellipse((0, 0, legacy - 1, legacy - 1), fill=(255, 255, 255, 255))
-    round_icon.alpha_composite(fit(subject, round(legacy * 0.66)), (round(legacy * 0.17),) * 2)
+    ImageDraw.Draw(round_icon).ellipse((0, 0, legacy - 1, legacy - 1), fill=BG)
+    round_icon.alpha_composite(fit(subject, round(legacy * 0.78)), (round(legacy * 0.11),) * 2)
     round_icon.save(res / f"mipmap-{name}/ic_launcher_round.png")
     # Launch screen before Android 12: the stack, 120dp, centred.
     fit(subject, round(120 * factor)).save(res / f"drawable-{name}/splash_icon.png")

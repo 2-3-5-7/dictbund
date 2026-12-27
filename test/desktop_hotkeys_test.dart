@@ -1,7 +1,6 @@
 import "dart:io";
 
 import "package:dictbund/app.dart";
-import "package:dictbund/data/builtin.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library.dart";
@@ -178,8 +177,16 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearLocalesTestValue);
 
-      final library = addBuiltIns(Library.empty).library.copyWith(
-        dictionaries: [const DictionaryEntry(id: "demo", name: "Demo")],
+      const library = Library(
+        dictionaries: [DictionaryEntry(id: "demo", name: "Demo")],
+        presets: [
+          Preset(
+            id: "de",
+            name: "德语查词",
+            dictionaryIds: ["demo"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+          ),
+        ],
       );
       final store = MemoryLibraryStore(library);
 
@@ -250,8 +257,16 @@ void main() {
         AndroidBridge.instance.onOpenFullAppForTest = null;
       });
 
-      final library = addBuiltIns(Library.empty).library.copyWith(
-        dictionaries: [const DictionaryEntry(id: "demo", name: "Demo")],
+      const library = Library(
+        dictionaries: [DictionaryEntry(id: "demo", name: "Demo")],
+        presets: [
+          Preset(
+            id: "de",
+            name: "德语查词",
+            dictionaryIds: ["demo"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+          ),
+        ],
       );
       final store = MemoryLibraryStore(library);
 

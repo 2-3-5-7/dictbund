@@ -820,7 +820,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     final canSend = !_streaming && _followUpController.text.trim().isNotEmpty;
     return Container(
       decoration: BoxDecoration(
-        color: palette.paper,
+        color: palette.apiCanvas,
         border: Border(top: BorderSide(color: palette.line)),
       ),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
@@ -890,43 +890,49 @@ class _ApiResultState extends ConsumerState<ApiResult> {
 
     // Pure initial loading spinner before first delta arrives.
     if (_streaming && !hasAssistantContent && _messages.length <= 2) {
-      return Column(
-        children: [
-          _buildTopBar(s, palette),
-          const Expanded(child: Center(child: CircularProgressIndicator())),
-          _buildComposer(s, palette),
-        ],
+      return ColoredBox(
+        color: palette.apiCanvas,
+        child: Column(
+          children: [
+            _buildTopBar(s, palette),
+            const Expanded(child: Center(child: CircularProgressIndicator())),
+            _buildComposer(s, palette),
+          ],
+        ),
       );
     }
 
     // Pure initial error before any assistant turn succeeded.
     if (_error != null && !hasAssistantContent) {
       final message = _errorMessage(s, _error!);
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SelectionArea(
-                child: Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: palette.ink),
+      return ColoredBox(
+        color: palette.apiCanvas,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SelectionArea(
+                  child: Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: palette.ink),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => _startInitial(forceRefresh: false),
-                child: Text(s.tryAgain),
-              ),
-              const SizedBox(height: 6),
-              TextButton(
-                onPressed: () =>
-                    openApiSettings(context, widget.config.provider),
-                child: Text(s.apiSettings),
-              ),
-            ],
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => _startInitial(forceRefresh: false),
+                  child: Text(s.tryAgain),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () =>
+                      openApiSettings(context, widget.config.provider),
+                  child: Text(s.apiSettings),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -934,82 +940,93 @@ class _ApiResultState extends ConsumerState<ApiResult> {
 
     // Idle empty state (e.g. tab not yet active).
     if (_messages.isEmpty) {
-      return const SizedBox.shrink();
+      return ColoredBox(
+        color: palette.apiCanvas,
+        child: const SizedBox.expand(),
+      );
     }
 
     final mdStyle = _markdownStyle(palette);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildTopBar(s, palette),
-        Expanded(
-          child: ListView(
-            controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 860),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < _messages.length; i++) ...[
-                        if (i == 0 && _messages[i].isUser)
-                          _buildInitialPromptHeader(s, palette, _messages[i])
-                        else if (_messages[i].isUser)
-                          _buildFollowUpUserMessage(s, palette, i, _messages[i])
-                        else
-                          _buildAssistantMessage(
-                            s,
-                            palette,
-                            mdStyle,
-                            i,
-                            _messages[i],
-                          ),
-                      ],
-                      if (_error != null)
-                        Container(
-                          key: const ValueKey("apiInlineError"),
-                          margin: const EdgeInsets.only(top: 10),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: palette.raised,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: palette.line),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.error_outline,
-                                size: 16,
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _errorMessage(s, _error!),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: palette.ink,
+    return ColoredBox(
+      color: palette.apiCanvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildTopBar(s, palette),
+          Expanded(
+            child: ListView(
+              controller: _scrollController,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < _messages.length; i++) ...[
+                          if (i == 0 && _messages[i].isUser)
+                            _buildInitialPromptHeader(s, palette, _messages[i])
+                          else if (_messages[i].isUser)
+                            _buildFollowUpUserMessage(
+                              s,
+                              palette,
+                              i,
+                              _messages[i],
+                            )
+                          else
+                            _buildAssistantMessage(
+                              s,
+                              palette,
+                              mdStyle,
+                              i,
+                              _messages[i],
+                            ),
+                        ],
+                        if (_error != null)
+                          Container(
+                            key: const ValueKey("apiInlineError"),
+                            margin: const EdgeInsets.only(top: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: palette.raised,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: palette.line),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  size: 16,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage(s, _error!),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: palette.ink,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              TextButton(
-                                onPressed: _regenerateLatest,
-                                child: Text(s.tryAgain),
-                              ),
-                            ],
+                                TextButton(
+                                  onPressed: _regenerateLatest,
+                                  child: Text(s.tryAgain),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        _buildComposer(s, palette),
-      ],
+          _buildComposer(s, palette),
+        ],
+      ),
     );
   }
 }
