@@ -126,11 +126,22 @@ void BringWindowToForeground(HWND hwnd, HWND child_focus) {
   }
 
   HWND fg = GetForegroundWindow();
-  DWORD fg_tid = (fg && fg != hwnd) ? GetWindowThreadProcessId(fg, nullptr) : 0;
   DWORD my_tid = GetCurrentThreadId();
+  DWORD target_tid = 0;
+  if (fg && fg != hwnd) {
+    target_tid = GetWindowThreadProcessId(fg, nullptr);
+  } else {
+    // When DictBund is already foreground, an embedded WebView2 child HWND
+    // (msedgewebview2.exe) may hold focus on another thread.
+    GUITHREADINFO gui{};
+    gui.cbSize = sizeof(gui);
+    if (GetGUIThreadInfo(0, &gui) && gui.hwndFocus != nullptr) {
+      target_tid = GetWindowThreadProcessId(gui.hwndFocus, nullptr);
+    }
+  }
   bool attached = false;
-  if (fg_tid != 0 && fg_tid != my_tid) {
-    attached = AttachThreadInput(fg_tid, my_tid, TRUE) != FALSE;
+  if (target_tid != 0 && target_tid != my_tid) {
+    attached = AttachThreadInput(target_tid, my_tid, TRUE) != FALSE;
   }
   BringWindowToTop(hwnd);
   SetForegroundWindow(hwnd);
@@ -141,7 +152,7 @@ void BringWindowToForeground(HWND hwnd, HWND child_focus) {
     SetFocus(hwnd);
   }
   if (attached) {
-    AttachThreadInput(fg_tid, my_tid, FALSE);
+    AttachThreadInput(target_tid, my_tid, FALSE);
   }
 }
 

@@ -61,9 +61,11 @@ class _MdxResultState extends State<MdxResult> {
           webViewEnvironment: env,
           initialData: InAppWebViewInitialData(data: data),
           initialSettings: InAppWebViewSettings(
-            javaScriptEnabled: false,
+            javaScriptEnabled: true,
             allowFileAccess: false,
             allowContentAccess: false,
+            allowFileAccessFromFileURLs: false,
+            allowUniversalAccessFromFileURLs: false,
             supportMultipleWindows: false,
             useShouldOverrideUrlLoading: true,
             mediaPlaybackRequiresUserGesture: true,

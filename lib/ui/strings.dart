@@ -85,6 +85,8 @@ class Strings {
   final String apiEditSend;
   final String apiResetChat;
   final String apiFirstPrompt;
+  final String apiWordSection;
+  final String apiSentenceSection;
   final String apiReasoning;
   final String apiReasoningHelp;
   final String apiReasoningAuto;
@@ -354,6 +356,8 @@ class Strings {
     required this.apiEditSend,
     required this.apiResetChat,
     required this.apiFirstPrompt,
+    required this.apiWordSection,
+    required this.apiSentenceSection,
     required this.apiReasoning,
     required this.apiReasoningHelp,
     required this.apiReasoningAuto,
@@ -628,6 +632,8 @@ class Strings {
     apiEditSend: "保存并重发",
     apiResetChat: "重置对话",
     apiFirstPrompt: "首轮提示词",
+    apiWordSection: "查单词",
+    apiSentenceSection: "查句子",
     apiReasoning: "推理强度",
     apiReasoningHelp: "按服务商自动映射（OpenRouter / DeepSeek / 兼容接口）；默认则不传此参数",
     apiReasoningAuto: "默认",
@@ -904,6 +910,8 @@ class Strings {
     apiEditSend: "Save & resend",
     apiResetChat: "Reset chat",
     apiFirstPrompt: "Initial prompt",
+    apiWordSection: "Word lookup",
+    apiSentenceSection: "Sentence lookup",
     apiReasoning: "Reasoning effort",
     apiReasoningHelp: "Mapped per provider (OpenRouter, DeepSeek, OpenAI-compatible); Default omits it",
     apiReasoningAuto: "Default",

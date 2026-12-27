@@ -199,9 +199,13 @@ class WebDictionaryApi {
   /// Wait for a press before asking, instead of asking on every lookup.
   final bool manual;
 
-  /// Quick reasoning-effort preset: `""` (default), `"off"`, `"low"`,
-  /// `"medium"`, or `"high"`.
+  /// Quick reasoning-effort preset for word lookups: `""` (default), `"off"`,
+  /// `"low"`, `"medium"`, or `"high"`.
   final String reasoningEffort;
+
+  /// Quick reasoning-effort preset for sentence/phrase lookups: `""` (default),
+  /// `"off"`, `"low"`, `"medium"`, or `"high"`.
+  final String sentenceReasoningEffort;
 
   /// Optional JSON object merged into the Chat Completions request body
   /// (e.g. `{"provider": {"sort": "latency"}}`).
@@ -214,6 +218,7 @@ class WebDictionaryApi {
     this.translationPrompt = "",
     this.manual = false,
     this.reasoningEffort = "",
+    this.sentenceReasoningEffort = "",
     this.extraParams = "",
   });
 
@@ -227,6 +232,9 @@ class WebDictionaryApi {
       reasoningEffort: normalizeReasoningEffort(
         json["reasoningEffort"] as String?,
       ),
+      sentenceReasoningEffort: normalizeReasoningEffort(
+        json["sentenceReasoningEffort"] as String?,
+      ),
       extraParams: json["extraParams"] as String? ?? "",
     );
   }
@@ -238,6 +246,8 @@ class WebDictionaryApi {
     "translationPrompt": translationPrompt,
     "manual": manual,
     if (reasoningEffort.isNotEmpty) "reasoningEffort": reasoningEffort,
+    if (sentenceReasoningEffort.isNotEmpty)
+      "sentenceReasoningEffort": sentenceReasoningEffort,
     if (extraParams.trim().isNotEmpty) "extraParams": extraParams,
   };
 
@@ -248,6 +258,7 @@ class WebDictionaryApi {
     String? translationPrompt,
     bool? manual,
     String? reasoningEffort,
+    String? sentenceReasoningEffort,
     String? extraParams,
   }) {
     return WebDictionaryApi(
@@ -259,14 +270,27 @@ class WebDictionaryApi {
       reasoningEffort: reasoningEffort != null
           ? normalizeReasoningEffort(reasoningEffort)
           : this.reasoningEffort,
+      sentenceReasoningEffort: sentenceReasoningEffort != null
+          ? normalizeReasoningEffort(sentenceReasoningEffort)
+          : this.sentenceReasoningEffort,
       extraParams: extraParams ?? this.extraParams,
     );
   }
 
-  /// Canonical signature of [reasoningEffort] and [extraParams] for cache keys.
-  /// Returns `""` when both are default/empty so legacy cache entries still hit.
-  String get cacheOptionsSignature {
-    final effort = normalizeReasoningEffort(reasoningEffort);
+  /// Reasoning effort applied for [word]: [sentenceReasoningEffort] when
+  /// [word] reads as a sentence/phrase, otherwise [reasoningEffort].
+  String reasoningEffortFor(String word) {
+    final text = word.trim().replaceAll(RegExp(r"\s+"), " ");
+    return isWebDictionarySentence(text)
+        ? normalizeReasoningEffort(sentenceReasoningEffort)
+        : normalizeReasoningEffort(reasoningEffort);
+  }
+
+  /// Canonical signature of reasoning effort (for [word]) and [extraParams]
+  /// used to scope cache keys. Returns `""` when both are default/empty so
+  /// legacy cache entries still hit.
+  String cacheOptionsSignatureFor(String word) {
+    final effort = reasoningEffortFor(word);
     final parsed = parseApiExtraParams(extraParams);
     final hasExtra = parsed != null && parsed.isNotEmpty;
     if (effort.isEmpty && !hasExtra) return "";
@@ -291,6 +315,7 @@ class WebDictionaryApi {
       other.translationPrompt == translationPrompt &&
       other.manual == manual &&
       other.reasoningEffort == reasoningEffort &&
+      other.sentenceReasoningEffort == sentenceReasoningEffort &&
       other.extraParams == extraParams;
 
   @override
@@ -301,6 +326,7 @@ class WebDictionaryApi {
     translationPrompt,
     manual,
     reasoningEffort,
+    sentenceReasoningEffort,
     extraParams,
   );
 }

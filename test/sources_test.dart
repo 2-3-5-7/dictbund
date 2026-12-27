@@ -75,14 +75,23 @@ void main() {
       final path = await fixture(dir, "Book.mdx", {
         "Gebäude": utf8.encode("@@@LINK=Haus"),
         "Haus": utf8.encode(
-          '<link rel="stylesheet" href="book.css"><b>房屋</b><img src="a.png"><a href="sound://a.mp3">Play</a><script>test()</script>',
+          '<link rel="stylesheet" href="book.css">'
+          '<script src="enhance.js"></script>'
+          '<script src="https://evil.example/track.js"></script>'
+          '<iframe src="https://evil.example"></iframe>'
+          '<b onclick="toggle()">房屋</b><img src="a.png">'
+          '<a href="sound://a.mp3">Play</a><script>inlineRun()</script>',
         ),
         "loop": utf8.encode("@@@LINK=loop"),
       });
       final mdd = await fixture(dir, "Book.mdd", {
         r"\a.mp3": [1, 2, 3],
         r"\a.png": [3, 2, 1],
-        r"\book.css": utf8.encode("b{color:red}"),
+        r"\book.css": utf8.encode(
+          "b{color:red} @font-face{src:url('ipa.woff2')}",
+        ),
+        r"\ipa.woff2": [9, 8, 7],
+        r"\enhance.js": utf8.encode("function toggle(){return 1;}"),
       });
       final files = await MdxImporter.prepare(MdxFiles(path, [mdd]), null);
       final entry = DictionaryEntry(id: "d", name: "本地", mdx: files);
@@ -96,11 +105,17 @@ void main() {
       );
       addTearDown(book.close);
       final result = await book.lookup("Gebäude");
-      expect(result, contains("<b>房屋</b>"));
+      expect(result, contains('onclick="toggle()"'));
+      expect(result, contains("房屋</b>"));
       expect(result, contains("data:image/png;base64,AwIB"));
       expect(result, contains("data:audio/mpeg;base64,AQID"));
+      expect(result, contains("data:font/woff2;base64,CQgH"));
       expect(result, contains("b{color:red}"));
-      expect(result, isNot(contains("<script")));
+      expect(result, contains("function toggle(){return 1;}"));
+      expect(result, contains("inlineRun()"));
+      expect(result, contains("connect-src 'none'"));
+      expect(result, isNot(contains("evil.example")));
+      expect(result, isNot(contains("<iframe")));
       expect(await book.lookup("Haus"), result);
       expect(await book.lookup("loop"), isNull);
       expect(await book.lookup("missing"), isNull);

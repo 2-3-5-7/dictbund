@@ -6,8 +6,48 @@ import "package:dictbund/data/library.dart";
 const defaultDesktopWebPreloadLimit = 8;
 const defaultMobileWebPreloadLimit = 3;
 
+/// Default max recently-visited local MDX WebViews kept mounted per lookup.
+/// Independent of the web/AI-web preload quota; local dicts are never preloaded.
+const defaultDesktopLocalWebViewLimit = 5;
+const defaultMobileLocalWebViewLimit = 3;
+
 /// Preset choices offered in Settings (`0` means preload all web dictionaries).
 const webPreloadLimitChoices = [1, 2, 3, 5, 8, 0];
+
+/// Updates the MRU list of visited local MDX tab indices when [currentIndex]
+/// becomes active, evicting the least-recently-used entries beyond [limit].
+/// When [resetQuery] is true, drops all non-current local tabs so a new lookup
+/// only queries and renders the currently visible local dictionary.
+List<int> updateLocalWebViewLru({
+  required List<int> recent,
+  required List<DictionaryKind> kinds,
+  required int currentIndex,
+  required int limit,
+  required bool resetQuery,
+}) {
+  final isCurrentLocal =
+      currentIndex >= 0 &&
+      currentIndex < kinds.length &&
+      kinds[currentIndex] == DictionaryKind.local;
+  if (resetQuery) {
+    return isCurrentLocal ? [currentIndex] : const [];
+  }
+  final next = <int>[
+    for (final i in recent)
+      if (i >= 0 &&
+          i < kinds.length &&
+          kinds[i] == DictionaryKind.local &&
+          i != currentIndex)
+        i,
+  ];
+  if (isCurrentLocal) {
+    next.insert(0, currentIndex);
+  }
+  if (limit > 0 && next.length > limit) {
+    return next.sublist(0, limit);
+  }
+  return next;
+}
 
 /// Whether [kind] is backed by an embedded WebView and participates in the
 /// shared concurrent WebView preload/eviction sliding window.

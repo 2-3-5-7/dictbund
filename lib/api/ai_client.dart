@@ -177,9 +177,9 @@ class AiRequest {
     _client = null;
   }
 
-  /// Resolves the provider credentials and dictionary model, or throws
-  /// [AiFailure.setup] when incomplete.
-  Future<ResolvedAiTarget> resolve(WebDictionaryApi api) async {
+  /// Resolves the provider credentials, model, and reasoning effort (for
+  /// [word] when provided), or throws [AiFailure.setup] when incomplete.
+  Future<ResolvedAiTarget> resolve(WebDictionaryApi api, {String? word}) async {
     final service = AiService.find(api.provider);
     if (service == null) throw AiFailure.setup;
     final profile = await profiles.read(service);
@@ -196,7 +196,9 @@ class AiRequest {
       service: service,
       profile: profile,
       model: model,
-      reasoningEffort: normalizeReasoningEffort(api.reasoningEffort),
+      reasoningEffort: word != null
+          ? api.reasoningEffortFor(word)
+          : normalizeReasoningEffort(api.reasoningEffort),
       extraParams: parsedExtra ?? const <String, dynamic>{},
     );
   }
@@ -286,7 +288,7 @@ class AiRequest {
   }
 
   Future<String> lookup(WebDictionaryApi api, String word) async {
-    final target = await resolve(api);
+    final target = await resolve(api, word: word);
     return chatResolved(target, [AiMessage.user(api.promptFor(word))]);
   }
 

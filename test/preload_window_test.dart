@@ -106,6 +106,78 @@ void main() {
     });
   });
 
+  group("updateLocalWebViewLru", () {
+    final manyLocal = List.filled(10, DictionaryKind.local);
+
+    test(
+      "keeps up to N most recently visited local tabs and evicts oldest",
+      () {
+        var lru = <int>[];
+        for (final tab in [0, 1, 2, 3, 4]) {
+          lru = updateLocalWebViewLru(
+            recent: lru,
+            kinds: manyLocal,
+            currentIndex: tab,
+            limit: defaultMobileLocalWebViewLimit,
+            resetQuery: false,
+          );
+        }
+        expect(lru, [4, 3, 2]);
+
+        // Revisiting tab 3 moves it to front without evicting others.
+        lru = updateLocalWebViewLru(
+          recent: lru,
+          kinds: manyLocal,
+          currentIndex: 3,
+          limit: defaultMobileLocalWebViewLimit,
+          resetQuery: false,
+        );
+        expect(lru, [3, 4, 2]);
+
+        // Desktop limit keeps 5 most recently visited local tabs.
+        var desktop = <int>[];
+        for (final tab in [0, 1, 2, 3, 4, 5, 6]) {
+          desktop = updateLocalWebViewLru(
+            recent: desktop,
+            kinds: manyLocal,
+            currentIndex: tab,
+            limit: defaultDesktopLocalWebViewLimit,
+            resetQuery: false,
+          );
+        }
+        expect(desktop, [6, 5, 4, 3, 2]);
+      },
+    );
+
+    test(
+      "new query drops non-current local tabs to avoid background reloads",
+      () {
+        final afterResetOnLocal = updateLocalWebViewLru(
+          recent: const [4, 3, 2],
+          kinds: manyLocal,
+          currentIndex: 3,
+          limit: 3,
+          resetQuery: true,
+        );
+        expect(afterResetOnLocal, [3]);
+
+        const mixed = [
+          DictionaryKind.web,
+          DictionaryKind.local,
+          DictionaryKind.local,
+        ];
+        final afterResetOnWeb = updateLocalWebViewLru(
+          recent: const [2, 1],
+          kinds: mixed,
+          currentIndex: 0,
+          limit: 3,
+          resetQuery: true,
+        );
+        expect(afterResetOnWeb, isEmpty);
+      },
+    );
+  });
+
   test("AppSettings persists webPreloadLimit with platform defaults", () {
     const empty = AppSettings();
     expect(empty.effectiveWebPreloadLimit(mobile: false), 8);

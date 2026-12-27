@@ -66,10 +66,13 @@ class MdxBook {
       final data = await (await _open(file)).getResource(path);
       if (data != null) return data;
     }
-    // Also allow companion CSS sitting directly beside the MDX file.
-    if (p.extension(path).toLowerCase() == ".css") {
-      final safeName = p.basename(path);
-      if (safeName.isNotEmpty) {
+    // Also allow companion CSS, JS, and font assets sitting directly beside
+    // the MDX file (single basename only; never traverse parent directories).
+    final ext = p.extension(path).toLowerCase();
+    if (_sidecarExtensions.contains(ext)) {
+      final normalized = path.replaceAll(r"\", "/");
+      final safeName = p.posix.basename(normalized);
+      if (safeName.isNotEmpty && safeName != "." && safeName != "..") {
         final sidecar = File(p.join(p.dirname(files.path), safeName));
         if (await sidecar.exists()) {
           return sidecar.readAsBytes();
@@ -89,6 +92,8 @@ class MdxBook {
   }
 }
 
+const _sidecarExtensions = {".css", ".js", ".woff", ".woff2", ".ttf", ".otf"};
+
 const _types = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -102,24 +107,104 @@ const _types = {
   ".m4a": "audio/mp4",
   ".aac": "audio/aac",
   ".opus": "audio/ogg",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
 };
 
-/// Only serve embedded data or MDD assets. A dictionary cannot turn a
-/// relative path into a request for another file on the device.
+final _cssUrlPattern = RegExp(
+  r'''url\(\s*(['"]?)([^)'"]+)\1\s*\)''',
+  caseSensitive: false,
+);
+
+String? _decodeLocalAssetPath(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty ||
+      trimmed.contains("://") ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("data:") ||
+      trimmed.startsWith("blob:") ||
+      trimmed.startsWith("#")) {
+    return null;
+  }
+  try {
+    return Uri.decodeComponent(trimmed.split("#").first.split("?").first);
+  } on FormatException {
+    return null;
+  }
+}
+
+Future<String> _inlineCssAssets(
+  String css,
+  Future<Uint8List?> Function(String) read,
+) async {
+  final matches = _cssUrlPattern.allMatches(css).toList();
+  if (matches.isEmpty) return css;
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final m in matches) {
+    out.write(css.substring(cursor, m.start));
+    cursor = m.end;
+    final raw = m.group(2) ?? "";
+    final path = _decodeLocalAssetPath(raw);
+    final mime = path == null ? null : _types[p.extension(path).toLowerCase()];
+    final bytes = mime == null ? null : await read(path!);
+    if (bytes != null) {
+      out.write('url("data:$mime;base64,${base64Encode(bytes)}")');
+    } else {
+      out.write(m.group(0)!);
+    }
+  }
+  out.write(css.substring(cursor));
+  return out.toString();
+}
+
+/// Only serve embedded data, MDD assets, or same-folder sidecar CSS/JS/fonts.
+/// Scripts execute inside an offline CSP sandbox (`connect-src 'none'`,
+/// `allowFileAccess: false`) so rich MDX styling and collapsible controls work
+/// without ever reaching the network or local filesystem.
 Future<String> renderArticle(
   String source,
   Future<Uint8List?> Function(String) read,
 ) async {
   final doc = html.parse(source);
   for (final el in doc.querySelectorAll(
-    "script,iframe,object,embed,base,meta,form,frame,video",
+    "iframe,object,embed,base,meta,form,frame,video",
   )) {
     el.remove();
   }
   for (final el in doc.querySelectorAll("*")) {
-    el.attributes.removeWhere(
-      (k, _) => k.toString().startsWith("on") || k == "srcset" || k == "ping",
-    );
+    el.attributes.removeWhere((k, _) => k == "srcset" || k == "ping");
+  }
+  for (final el in doc.querySelectorAll("style")) {
+    el.text = (await _inlineCssAssets(
+      el.text,
+      read,
+    )).replaceAll(RegExp("</style", caseSensitive: false), "");
+  }
+  for (final el in doc.querySelectorAll("script")) {
+    final rawSrc = el.attributes.remove("src");
+    if (rawSrc != null) {
+      final path = _decodeLocalAssetPath(rawSrc);
+      if (path == null || p.extension(path).toLowerCase() != ".js") {
+        el.remove();
+        continue;
+      }
+      final bytes = await read(path);
+      if (bytes == null) {
+        el.remove();
+        continue;
+      }
+      el.text = utf8
+          .decode(bytes, allowMalformed: true)
+          .replaceAll(RegExp("</script", caseSensitive: false), r"<\/script");
+    } else if (el.text.isNotEmpty) {
+      el.text = el.text.replaceAll(
+        RegExp("</script", caseSensitive: false),
+        r"<\/script",
+      );
+    }
   }
   for (final el in doc.querySelectorAll("img,link,a,audio,source")) {
     final link = el.localName == "a" || el.localName == "link";
@@ -136,23 +221,23 @@ Future<String> renderArticle(
     final sound = raw.startsWith("sound://");
     if (el.localName == "a" && !sound) continue;
     final name = sound ? raw.substring(8) : raw;
-    if (name.contains("://")) continue;
-    String path;
-    try {
-      path = Uri.decodeComponent(name.split("#").first.split("?").first);
-    } on FormatException {
-      continue;
-    }
+    final path = _decodeLocalAssetPath(name);
+    if (path == null) continue;
     final ext = p.extension(path).toLowerCase();
     if (el.localName == "link") {
       if (ext == ".css") {
         final css = await read(path);
         if (css != null) {
+          final inlined = await _inlineCssAssets(
+            utf8.decode(css, allowMalformed: true),
+            read,
+          );
           el.replaceWith(
             Element.tag("style")
-              ..text = utf8
-                  .decode(css, allowMalformed: true)
-                  .replaceAll(RegExp("</style", caseSensitive: false), ""),
+              ..text = inlined.replaceAll(
+                RegExp("</style", caseSensitive: false),
+                "",
+              ),
           );
         }
       }
@@ -168,7 +253,7 @@ Future<String> renderArticle(
     target.attributes["src"] = "data:$mime;base64,${base64Encode(bytes)}";
   }
   return """<!doctype html><html><head>
-<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{padding:8px;font:16px/1.6 sans-serif;overflow-wrap:anywhere}img,audio{max-width:100%}audio{vertical-align:middle;height:32px}</style>
 ${doc.head!.innerHtml}</head><body>${doc.body!.innerHtml}</body></html>""";

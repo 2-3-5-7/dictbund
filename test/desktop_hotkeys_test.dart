@@ -206,7 +206,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("nav_3")));
       await tester.pumpAndSettle();
 
-      // External lookup brings us back to Lookup tab and fills & searches the word.
+      // External lookup brings us back to Lookup tab, fills, selects all, and searches.
       DesktopHotkeys.instance.dispatch(const LookupTextEvent("Häusern"));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -214,6 +214,8 @@ void main() {
         find.byKey(const ValueKey("searchField")),
       );
       expect(field.controller!.text, "Häusern");
+      expect(field.controller!.selection.baseOffset, 0);
+      expect(field.controller!.selection.extentOffset, "Häusern".length);
 
       // Navigate away again, then summon -> switches back to Lookup and selects all text.
       var minimized = 0;

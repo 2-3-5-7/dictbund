@@ -255,6 +255,82 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     }
   }
 
+  Widget _buildPromptCard({
+    required Palette palette,
+    required Strings s,
+    required String title,
+    required Key promptKey,
+    required String promptLabel,
+    required String promptHelp,
+    required String initialPrompt,
+    required ValueChanged<String> onPromptChanged,
+    required Key reasoningKey,
+    required String reasoningValue,
+    required ValueChanged<String> onReasoningChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: palette.raised.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            key: promptKey,
+            initialValue: initialPrompt,
+            minLines: 2,
+            maxLines: 8,
+            decoration: InputDecoration(
+              labelText: promptLabel,
+              helperText: promptHelp,
+              helperMaxLines: 3,
+            ),
+            onChanged: onPromptChanged,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            s.apiReasoning,
+            style: TextStyle(fontSize: 12, color: palette.inkSoft),
+          ),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            key: reasoningKey,
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 6),
+              ),
+            ),
+            segments: [
+              ButtonSegment(value: "", label: Text(s.apiReasoningAuto)),
+              ButtonSegment(value: "off", label: Text(s.apiReasoningOff)),
+              ButtonSegment(value: "low", label: Text(s.apiReasoningLow)),
+              ButtonSegment(value: "medium", label: Text(s.apiReasoningMedium)),
+              ButtonSegment(value: "high", label: Text(s.apiReasoningHigh)),
+            ],
+            selected: {reasoningValue},
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) return;
+              onReasoningChanged(selection.first);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
@@ -350,75 +426,62 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
             ),
           ),
         const SizedBox(height: 18),
-        Text(
-          s.apiReasoning,
-          style: TextStyle(fontSize: 14, color: palette.ink),
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<String>(
-          key: const ValueKey("apiReasoningField"),
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 6),
-            ),
+        _buildPromptCard(
+          palette: palette,
+          s: s,
+          title: s.apiWordSection,
+          promptKey: const ValueKey("apiPrompt"),
+          promptLabel: s.prompt,
+          promptHelp: s.promptHelp,
+          initialPrompt: widget.value.prompt,
+          onPromptChanged: (v) => widget.onChanged(
+            widget.value.copyWith(provider: provider, prompt: v),
           ),
-          segments: [
-            ButtonSegment(value: "", label: Text(s.apiReasoningAuto)),
-            ButtonSegment(value: "off", label: Text(s.apiReasoningOff)),
-            ButtonSegment(value: "low", label: Text(s.apiReasoningLow)),
-            ButtonSegment(value: "medium", label: Text(s.apiReasoningMedium)),
-            ButtonSegment(value: "high", label: Text(s.apiReasoningHigh)),
-          ],
-          selected: {normalizeReasoningEffort(widget.value.reasoningEffort)},
-          onSelectionChanged: (selection) {
-            if (selection.isEmpty) return;
+          reasoningKey: const ValueKey("apiReasoningField"),
+          reasoningValue: normalizeReasoningEffort(
+            widget.value.reasoningEffort,
+          ),
+          onReasoningChanged: (v) {
+            if (_testResult != null) setState(() => _testResult = null);
+            widget.onChanged(
+              widget.value.copyWith(provider: provider, reasoningEffort: v),
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        _buildPromptCard(
+          palette: palette,
+          s: s,
+          title: s.apiSentenceSection,
+          promptKey: const ValueKey("apiSentencePrompt"),
+          promptLabel: s.sentencePrompt,
+          promptHelp: s.sentencePromptHelp,
+          initialPrompt: widget.value.translationPrompt,
+          onPromptChanged: (v) => widget.onChanged(
+            widget.value.copyWith(provider: provider, translationPrompt: v),
+          ),
+          reasoningKey: const ValueKey("apiSentenceReasoningField"),
+          reasoningValue: normalizeReasoningEffort(
+            widget.value.sentenceReasoningEffort,
+          ),
+          onReasoningChanged: (v) {
             if (_testResult != null) setState(() => _testResult = null);
             widget.onChanged(
               widget.value.copyWith(
                 provider: provider,
-                reasoningEffort: selection.first,
+                sentenceReasoningEffort: v,
               ),
             );
           },
         ),
         Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 6, left: 2),
           child: Text(
             s.apiReasoningHelp,
             style: TextStyle(fontSize: 12, color: palette.inkSoft),
           ),
         ),
-        const SizedBox(height: 20),
-        TextFormField(
-          initialValue: widget.value.prompt,
-          minLines: 2,
-          maxLines: 8,
-          key: const ValueKey("apiPrompt"),
-          decoration: InputDecoration(
-            labelText: s.prompt,
-            helperText: s.promptHelp,
-            helperMaxLines: 3,
-          ),
-          onChanged: (v) => widget.onChanged(
-            widget.value.copyWith(provider: provider, prompt: v),
-          ),
-        ),
-        const SizedBox(height: 20),
-        TextFormField(
-          initialValue: widget.value.translationPrompt,
-          minLines: 2,
-          maxLines: 8,
-          decoration: InputDecoration(
-            labelText: s.sentencePrompt,
-            helperText: s.sentencePromptHelp,
-            helperMaxLines: 3,
-          ),
-          onChanged: (v) => widget.onChanged(
-            widget.value.copyWith(provider: provider, translationPrompt: v),
-          ),
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         TextField(
           key: const ValueKey("apiExtraParamsField"),
           controller: _extraParamsController,

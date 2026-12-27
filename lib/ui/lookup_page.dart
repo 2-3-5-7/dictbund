@@ -68,10 +68,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           rootNavigator: true,
         ).popUntil((route) => route.isFirst);
         unawaited(DesktopHotkeys.instance.focusView());
-        if (_focus.hasFocus) {
-          _focus.unfocus();
-        }
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+        void focusSearch() {
           if (!mounted) return;
           unawaited(DesktopHotkeys.instance.focusView());
           _focus.requestFocus();
@@ -82,18 +79,49 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           unawaited(
             SystemChannels.textInput.invokeMethod<void>("TextInput.show"),
           );
-        });
+        }
+
+        if (!onLookupTab || hasOverlay || _focus.hasFocus) {
+          // Wait one scheduled frame so IndexedStack/Navigator brings the
+          // search box onstage (or TextInput re-attaches after unfocus).
+          if (_focus.hasFocus) {
+            _focus.unfocus();
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) => focusSearch());
+          WidgetsBinding.instance.scheduleFrame();
+        } else {
+          focusSearch();
+          WidgetsBinding.instance.scheduleFrame();
+        }
       case LookupTextEvent(:final text):
         final trimmed = text.trim();
         if (trimmed.isEmpty) return;
+        final onLookupTab = ref.read(pageIndexProvider) == 0;
+        final hasOverlay = Navigator.of(context, rootNavigator: true).canPop();
         ref.read(pageIndexProvider.notifier).set(0);
         Navigator.of(
           context,
           rootNavigator: true,
         ).popUntil((route) => route.isFirst);
         _controller.text = trimmed;
-        _controller.selection = TextSelection.collapsed(offset: trimmed.length);
         _lookup(trimmed);
+        void selectSearch() {
+          if (!mounted) return;
+          unawaited(DesktopHotkeys.instance.focusView());
+          _focus.requestFocus();
+          _controller.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _controller.text.length,
+          );
+        }
+
+        if (!onLookupTab || hasOverlay) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => selectSearch());
+          WidgetsBinding.instance.scheduleFrame();
+        } else {
+          selectSearch();
+          WidgetsBinding.instance.scheduleFrame();
+        }
     }
   }
 
@@ -285,6 +313,9 @@ class _LookupPageState extends ConsumerState<LookupPage> {
               key: ValueKey(dictionaries.map((d) => d.id).join(",")),
               query: _useBaseForm ? base : query,
               webPreloadLimit: webPreloadLimit,
+              localWebViewLimit: device == PresetDevice.mobile
+                  ? defaultMobileLocalWebViewLimit
+                  : defaultDesktopLocalWebViewLimit,
               onLookup: (word) {
                 if (word.trim().isEmpty) return;
                 _controller.text = word;
@@ -309,7 +340,21 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                       focusNode: _focus,
                       textAlignVertical: TextAlignVertical.center,
                       textInputAction: TextInputAction.search,
-                      onSubmitted: _lookup,
+                      onSubmitted: (value) {
+                        _lookup(value);
+                        final platform = Theme.of(context).platform;
+                        final isDesktop =
+                            platform == TargetPlatform.windows ||
+                            platform == TargetPlatform.linux ||
+                            platform == TargetPlatform.macOS;
+                        if (isDesktop && value.trim().isNotEmpty) {
+                          _focus.requestFocus();
+                          _controller.selection = TextSelection(
+                            baseOffset: 0,
+                            extentOffset: _controller.text.length,
+                          );
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText: s.searchHint,
                         isDense: true,
@@ -519,6 +564,7 @@ class ResultTabs extends ConsumerStatefulWidget {
   final String query;
   final List<DictionaryEntry> dictionaries;
   final int webPreloadLimit;
+  final int localWebViewLimit;
 
   final ValueChanged<String> onLookup;
   const ResultTabs({
@@ -527,6 +573,7 @@ class ResultTabs extends ConsumerStatefulWidget {
     required this.onLookup,
     required this.dictionaries,
     this.webPreloadLimit = defaultDesktopWebPreloadLimit,
+    this.localWebViewLimit = defaultDesktopLocalWebViewLimit,
   });
 
   @override
@@ -543,6 +590,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
   )..addListener(_onTab);
   final _mounted = <int>{};
   final _webStates = <int, WebLoadState>{};
+  List<int> _localLru = const [];
   List<int> _pendingPreload = const [];
   Timer? _preloadTimer;
 
@@ -557,7 +605,8 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
     super.didUpdateWidget(old);
     if (old.query != widget.query) {
       _syncWindow(resetQuery: true);
-    } else if (old.webPreloadLimit != widget.webPreloadLimit) {
+    } else if (old.webPreloadLimit != widget.webPreloadLimit ||
+        old.localWebViewLimit != widget.localWebViewLimit) {
       _syncWindow(resetQuery: false);
     }
   }
@@ -571,13 +620,23 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
       limit: widget.webPreloadLimit,
     );
     final targetWebSet = targetWeb.toSet();
-
-    // Evict WebView-backed dictionaries (web & AI web) outside the active window.
-    _mounted.removeWhere(
-      (i) =>
-          isWebViewKind(widget.dictionaries[i].kind) &&
-          !targetWebSet.contains(i),
+    _localLru = updateLocalWebViewLru(
+      recent: _localLru,
+      kinds: kinds,
+      currentIndex: current,
+      limit: widget.localWebViewLimit,
+      resetQuery: resetQuery,
     );
+    final targetLocalSet = _localLru.toSet();
+
+    // Evict WebView-backed dictionaries (web & AI web) outside the active window,
+    // and evict least-recently-used local MDX WebViews beyond localWebViewLimit.
+    _mounted.removeWhere((i) {
+      final kind = widget.dictionaries[i].kind;
+      if (isWebViewKind(kind)) return !targetWebSet.contains(i);
+      if (kind == DictionaryKind.local) return !targetLocalSet.contains(i);
+      return false;
+    });
     _webStates.removeWhere((i, _) => !_mounted.contains(i));
 
     // When a new word is looked up, every still-mounted WebView tab will reload.
@@ -586,6 +645,14 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         if (isWebViewKind(widget.dictionaries[i].kind)) {
           _webStates[i] = WebLoadState.loading;
         }
+      }
+    }
+
+    // All AI API dictionaries in the current preset mount immediately without
+    // consuming WebView window quota, so every AI answer is ready in parallel.
+    for (var i = 0; i < kinds.length; i++) {
+      if (kinds[i] == DictionaryKind.api) {
+        _mounted.add(i);
       }
     }
 
@@ -718,7 +785,14 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           _mounted.contains(i)
               ? KeyedSubtree(
                   key: ValueKey(d.id),
-                  child: _result(context, i, d, visible && _tabs.index == i),
+                  child: _result(
+                    context,
+                    i,
+                    d,
+                    d.kind == DictionaryKind.api
+                        ? visible
+                        : visible && _tabs.index == i,
+                  ),
                 )
               : const SizedBox.shrink(),
       ],
@@ -733,7 +807,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         prompt: api.promptFor(widget.query),
         provider: api.provider,
         model: api.model,
-        options: api.cacheOptionsSignature,
+        options: api.cacheOptionsSignatureFor(widget.query),
       );
     }
 
@@ -741,7 +815,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
       if (i == _tabs.index) return true;
       return switch (d.kind) {
         DictionaryKind.local => true,
-        DictionaryKind.api => hasApiCache(d),
+        DictionaryKind.api => _mounted.contains(i) || hasApiCache(d),
         DictionaryKind.web || DictionaryKind.chat => _mounted.contains(i),
       };
     }
@@ -818,7 +892,8 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
                                   gap: 6,
                                 ),
                               ),
-                              if (isWebViewKind(d.kind) &&
+                              if ((isWebViewKind(d.kind) ||
+                                      d.kind == DictionaryKind.api) &&
                                   (_webStates[i] == WebLoadState.loading ||
                                       _webStates[i] == WebLoadState.error)) ...[
                                 const SizedBox(width: 6),
@@ -826,7 +901,10 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
                               ],
                             ],
                           ),
-                          onTap: () => _tabs.index = i,
+                          onTap: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            _tabs.index = i;
+                          },
                         ),
                       );
                     },
@@ -869,6 +947,8 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         TabBar(
           controller: _tabs,
           isScrollable: true,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 10),
           tabs: [
             for (final (i, d) in widget.dictionaries.indexed)
               Builder(
@@ -881,6 +961,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
                       ? palette.inkSoft
                       : palette.inkSoft.withValues(alpha: 0.50);
                   return Tab(
+                    height: 40,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -897,7 +978,8 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
                             ),
                           ),
                         ],
-                        if (isWebViewKind(d.kind) &&
+                        if ((isWebViewKind(d.kind) ||
+                                d.kind == DictionaryKind.api) &&
                             (_webStates[i] == WebLoadState.loading ||
                                 _webStates[i] == WebLoadState.error)) ...[
                           const SizedBox(width: 5),
@@ -934,6 +1016,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           word: widget.query,
           dictionaryName: dictionary.name,
           active: active,
+          onLoadStateChanged: (state) => _onWebLoadState(index, state),
         );
       case DictionaryKind.local:
         final files = dictionary.mdx;

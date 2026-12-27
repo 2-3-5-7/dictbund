@@ -448,24 +448,37 @@ void main() {
         prompt: "Define <word>",
       );
       expect(plain.toJson().containsKey("reasoningEffort"), isFalse);
+      expect(plain.toJson().containsKey("sentenceReasoningEffort"), isFalse);
       expect(plain.toJson().containsKey("extraParams"), isFalse);
-      expect(plain.cacheOptionsSignature, "");
+      expect(plain.cacheOptionsSignatureFor("Haus"), "");
+      expect(plain.cacheOptionsSignatureFor("Das ist ein Haus."), "");
 
       const tunedA = WebDictionaryApi(
         provider: "openrouter",
         model: "openai/gpt-5",
         prompt: "Define <word>",
-        reasoningEffort: "medium",
+        reasoningEffort: "low",
+        sentenceReasoningEffort: "high",
         extraParams: '{"b": 2, "a": {"y": 1, "x": 0}}',
       );
       const tunedB = WebDictionaryApi(
         provider: "openrouter",
         model: "openai/gpt-5",
         prompt: "Define <word>",
-        reasoningEffort: "medium",
+        reasoningEffort: "low",
+        sentenceReasoningEffort: "high",
         extraParams: '{"a": {"x": 0, "y": 1}, "b": 2}',
       );
-      expect(tunedA.cacheOptionsSignature, tunedB.cacheOptionsSignature);
+      expect(tunedA.reasoningEffortFor("Haus"), "low");
+      expect(tunedA.reasoningEffortFor("Das ist ein Haus."), "high");
+      expect(
+        tunedA.cacheOptionsSignatureFor("Haus"),
+        tunedB.cacheOptionsSignatureFor("Haus"),
+      );
+      expect(
+        tunedA.cacheOptionsSignatureFor("Haus"),
+        isNot(tunedA.cacheOptionsSignatureFor("Das ist ein Haus.")),
+      );
       expect(WebDictionaryApi.fromJson(tunedA.toJson()), tunedA);
 
       // ApiCache keeps options separate while remaining compatible with "".
@@ -475,8 +488,8 @@ void main() {
         service: "openrouter",
         model: "openai/gpt-5",
         prompt: "Define Haus",
-        options: tunedA.cacheOptionsSignature,
-        response: "房屋（中等推理）",
+        options: tunedA.cacheOptionsSignatureFor("Haus"),
+        response: "房屋（低推理）",
       );
       expect(
         c.find(
@@ -492,48 +505,102 @@ void main() {
               service: "openrouter",
               model: "openai/gpt-5",
               prompt: "Define Haus",
-              options: tunedB.cacheOptionsSignature,
+              options: tunedB.cacheOptionsSignatureFor("Haus"),
             )
             ?.response,
-        "房屋（中等推理）",
+        "房屋（低推理）",
       );
     });
 
-    test(
-      "streamChatResolved fires onThinking on reasoning SSE deltas",
-      () async {
-        final capturedBodies = <Map<String, dynamic>>[];
-        String replyFor(Map<String, dynamic> body) {
-          capturedBodies.add(body);
-          return 'data: {"choices":[{"delta":{"reasoning":"Step 1"}}]}\n\n'
-              'data: {"choices":[{"delta":{"reasoning_content":"Step 2"}}]}\n\n'
-              'data: {"choices":[{"delta":{"content":"Answer"}}]}\n\n'
-              "data: [DONE]\n\n";
-        }
+    test("streamChatResolved fires onThinking on reasoning SSE deltas and uses sentence effort", () async {
+      final capturedBodies = <Map<String, dynamic>>[];
+      String replyFor(Map<String, dynamic> body) {
+        capturedBodies.add(body);
+        return 'data: {"choices":[{"delta":{"reasoning":"Step 1"}}]}\n\n'
+            'data: {"choices":[{"delta":{"reasoning_content":"Step 2"}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"Answer"}}]}\n\n'
+            "data: [DONE]\n\n";
+      }
 
-        await HttpOverrides.runZoned(() async {
-          final profiles = _LocalProfiles(
-            "http://127.0.0.1:12345/v1/chat/completions",
-          );
-          final req = AiRequest(profiles);
-          final target = await req.resolve(
-            const WebDictionaryApi(
-              provider: "openrouter",
-              model: "openai/gpt-5",
-              prompt: "Define <word>",
-              reasoningEffort: "medium",
-              extraParams: '{"provider":{"sort":"latency"}}',
+      await HttpOverrides.runZoned(() async {
+        final profiles = _LocalProfiles(
+          "http://127.0.0.1:12345/v1/chat/completions",
+        );
+        final req = AiRequest(profiles);
+        final target = await req.resolve(
+          const WebDictionaryApi(
+            provider: "openrouter",
+            model: "openai/gpt-5",
+            prompt: "Define <word>",
+            reasoningEffort: "low",
+            sentenceReasoningEffort: "medium",
+            extraParams: '{"provider":{"sort":"latency"}}',
+          ),
+          word: "Ich gehe nach Hause.",
+        );
+        var thinkingCalls = 0;
+        final chunks = await req.streamChatResolved(target, const [
+          AiMessage.user("Define Haus"),
+        ], onThinking: () => thinkingCalls++).toList();
+        expect(thinkingCalls, 1);
+        expect(chunks.join(), "Answer");
+        expect(capturedBodies.single["reasoning"], {"effort": "medium"});
+        expect(capturedBodies.single["provider"], {"sort": "latency"});
+      }, createHttpClient: (_) => _FakeHttpClient(replyFor));
+    });
+
+    testWidgets(
+      "normalizeCjkMarkdown fixes CJK punctuation bold spans without touching code",
+      (tester) async {
+        const md =
+            "- **词性：**动词，强变化动词\n"
+            "- **简明释义： **找到；发现\n"
+            "- 这是**（强变化）**动词\n"
+            "- 代码 `**词性：**动词` 保持原样";
+        final normalized = normalizeCjkMarkdown(md);
+        expect(normalized, contains("`**词性：**动词`"));
+
+        // Render via ApiResult cache hit so flutter_markdown_plus parses it end-to-end.
+        final cache = ApiCache.empty.put(
+          query: "finden",
+          dictionaryName: "AI",
+          service: "custom",
+          model: "m",
+          prompt: "finden",
+          response: md,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              apiCacheStoreProvider.overrideWithValue(
+                MemoryApiCacheStore(cache),
+              ),
+              initialApiCacheProvider.overrideWithValue(cache),
+            ],
+            child: MaterialApp(
+              locale: const Locale("zh", "CN"),
+              supportedLocales: const [Locale("zh", "CN"), Locale("en")],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              theme: buildTheme(Palette.light),
+              home: const Scaffold(
+                body: ApiResult(
+                  config: WebDictionaryApi(provider: "custom", model: "m"),
+                  word: "finden",
+                  active: true,
+                ),
+              ),
             ),
-          );
-          var thinkingCalls = 0;
-          final chunks = await req.streamChatResolved(target, const [
-            AiMessage.user("Define Haus"),
-          ], onThinking: () => thinkingCalls++).toList();
-          expect(thinkingCalls, 1);
-          expect(chunks.join(), "Answer");
-          expect(capturedBodies.single["reasoning"], {"effort": "medium"});
-          expect(capturedBodies.single["provider"], {"sort": "latency"});
-        }, createHttpClient: (_) => _FakeHttpClient(replyFor));
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Rendered prose should contain the Chinese text cleanly without raw `**`,
+        // while inline code preserves its literal `**词性：**`.
+        expect(find.textContaining("词性："), findsNWidgets(2));
+        expect(find.textContaining("**词性：**"), findsOneWidget);
+        expect(find.textContaining("简明释义："), findsOneWidget);
+        expect(find.textContaining("（强变化）"), findsOneWidget);
+        expect(find.textContaining("**简明释义"), findsNothing);
+        expect(find.textContaining("**（强变化"), findsNothing);
       },
     );
   });

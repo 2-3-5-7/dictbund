@@ -9,17 +9,86 @@ import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:dictbund/web/web_page.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_markdown_plus/flutter_markdown_plus.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
+final _codeFenceOrSpanPattern = RegExp(r"(```[\s\S]*?```|`[^`\r\n]+`)");
+final _boldSpanPattern = RegExp(
+  r"(?<!\*)\*\*(?!\*)((?:[^*\r\n]|\*(?!\*))+?)(?<!\*)\*\*(?!\*)",
+);
+final _unicodePunctOrSymbol = RegExp(r"[\p{P}\p{S}]", unicode: true);
+final _whitespaceChar = RegExp(r"\s");
+
+/// Normalizes CJK punctuation adjacent to `**...**` so strict CommonMark
+/// flanking rules (e.g. `**词性：**动词` or `这是**（强变化）**动词`) render
+/// properly as bold instead of leaking literal `**`, while leaving code blocks
+/// and inline code untouched.
+String normalizeCjkMarkdown(String input) {
+  if (!input.contains("**")) return input;
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final code in _codeFenceOrSpanPattern.allMatches(input)) {
+    if (code.start > cursor) {
+      out.write(_normalizeProseBold(input.substring(cursor, code.start)));
+    }
+    out.write(code.group(0));
+    cursor = code.end;
+  }
+  if (cursor < input.length) {
+    out.write(_normalizeProseBold(input.substring(cursor)));
+  }
+  return out.toString();
+}
+
+String _normalizeProseBold(String prose) {
+  if (!prose.contains("**")) return prose;
+  final out = StringBuffer();
+  var cursor = 0;
+  for (final m in _boldSpanPattern.allMatches(prose)) {
+    out.write(prose.substring(cursor, m.start));
+    cursor = m.end;
+    final rawInner = m.group(1)!;
+    final inner = rawInner.trim();
+    if (inner.isEmpty) {
+      out.write(m.group(0));
+      continue;
+    }
+    final first = String.fromCharCode(inner.runes.first);
+    final last = String.fromCharCode(inner.runes.last);
+    final before = m.start > 0 ? prose.substring(m.start - 1, m.start) : "";
+    final after = m.end < prose.length ? prose.substring(m.end, m.end + 1) : "";
+
+    final needPrefixSpace =
+        _unicodePunctOrSymbol.hasMatch(first) &&
+        before.isNotEmpty &&
+        !_whitespaceChar.hasMatch(before) &&
+        !_unicodePunctOrSymbol.hasMatch(before);
+    final needSuffixSpace =
+        _unicodePunctOrSymbol.hasMatch(last) &&
+        after.isNotEmpty &&
+        !_whitespaceChar.hasMatch(after) &&
+        !_unicodePunctOrSymbol.hasMatch(after);
+
+    if (needPrefixSpace) out.write("\u200A");
+    out.write("**");
+    out.write(inner);
+    out.write("**");
+    if (needSuffixSpace) out.write("\u200A");
+  }
+  out.write(prose.substring(cursor));
+  return out.toString();
+}
+
 class ApiResult extends ConsumerStatefulWidget {
   final WebDictionaryApi config;
   final String word;
   final String dictionaryName;
   final bool active;
+  final ValueChanged<WebLoadState>? onLoadStateChanged;
 
   const ApiResult({
     super.key,
@@ -27,6 +96,7 @@ class ApiResult extends ConsumerStatefulWidget {
     required this.word,
     this.dictionaryName = "",
     required this.active,
+    this.onLoadStateChanged,
   });
 
   @override
@@ -44,6 +114,19 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   Object? _error;
   int? _editingIndex;
   int _lookupId = 0;
+  WebLoadState? _reportedLoadState;
+
+  void _reportLoadState(WebLoadState state) {
+    if (_reportedLoadState == state) return;
+    _reportedLoadState = state;
+    final cb = widget.onLoadStateChanged;
+    if (cb == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedLoadState == state) {
+        cb(state);
+      }
+    });
+  }
 
   final _scrollController = ScrollController();
   final _followUpController = TextEditingController();
@@ -73,6 +156,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       _showFirstPrompt = false;
       _error = null;
       _editingIndex = null;
+      _reportedLoadState = null;
       _followUpController.clear();
       _lookupId++;
     }
@@ -130,11 +214,12 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             service: provider,
             model: model,
             prompt: _initialPrompt,
-            options: widget.config.cacheOptionsSignature,
+            options: widget.config.cacheOptionsSignatureFor(widget.word),
           );
       if (hit != null && hit.messages.isNotEmpty) {
         _messages = List<AiMessage>.of(hit.messages);
         _fromCache = true;
+        _reportLoadState(WebLoadState.ready);
         final cacheKey = hit.key;
         scheduleMicrotask(() {
           if (mounted) {
@@ -243,6 +328,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       _streaming = false;
       _thinking = false;
     });
+    _reportLoadState(WebLoadState.ready);
     _saveToCacheIfPossible(trimmed);
   }
 
@@ -283,6 +369,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     } else {
       applyState();
     }
+    _reportLoadState(WebLoadState.loading);
     if (scrollToBottom) _scrollToBottomSoon();
     unawaited(
       _runStream(
@@ -303,7 +390,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     required bool checkCache,
   }) async {
     try {
-      final target = await current.resolve(widget.config);
+      final target = await current.resolve(widget.config, word: widget.word);
       if (!mounted || _request != current || token != _lookupId) return;
       _resolved = target;
 
@@ -316,7 +403,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
               service: target.service.name,
               model: target.model,
               prompt: _initialPrompt,
-              options: widget.config.cacheOptionsSignature,
+              options: widget.config.cacheOptionsSignatureFor(widget.word),
             );
         if (hit != null && hit.messages.isNotEmpty) {
           current.close();
@@ -328,6 +415,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             _thinking = false;
             _fromCache = true;
           });
+          _reportLoadState(WebLoadState.ready);
           return;
         }
       }
@@ -371,6 +459,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         _streaming = false;
         _thinking = false;
       });
+      _reportLoadState(WebLoadState.ready);
       _saveToCacheIfPossible(finished);
     } catch (err) {
       if (!mounted || _request != current || token != _lookupId) return;
@@ -387,6 +476,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         _thinking = false;
         _error = err;
       });
+      _reportLoadState(WebLoadState.error);
     }
   }
 
@@ -408,7 +498,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             service: service,
             model: model,
             prompt: _initialPrompt,
-            options: widget.config.cacheOptionsSignature,
+            options: widget.config.cacheOptionsSignatureFor(widget.word),
             messages: messages,
           ),
     );
@@ -788,7 +878,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         children: [
           SelectionArea(
             child: MarkdownBody(
-              data: message.content,
+              data: normalizeCjkMarkdown(message.content),
               styleSheet: mdStyle,
               fitContent: false,
               softLineBreak: true,

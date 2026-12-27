@@ -397,8 +397,23 @@ void Win32Window::SetChildContent(HWND content) {
 }
 
 void Win32Window::FocusChildContent() {
-  if (child_content_ != nullptr && IsWindow(child_content_)) {
-    SetFocus(child_content_);
+  if (child_content_ == nullptr || !IsWindow(child_content_)) {
+    return;
+  }
+  DWORD my_tid = GetCurrentThreadId();
+  DWORD focus_tid = 0;
+  GUITHREADINFO gui{};
+  gui.cbSize = sizeof(gui);
+  if (GetGUIThreadInfo(0, &gui) && gui.hwndFocus != nullptr) {
+    focus_tid = GetWindowThreadProcessId(gui.hwndFocus, nullptr);
+  }
+  bool attached = false;
+  if (focus_tid != 0 && focus_tid != my_tid) {
+    attached = AttachThreadInput(focus_tid, my_tid, TRUE) != FALSE;
+  }
+  SetFocus(child_content_);
+  if (attached) {
+    AttachThreadInput(focus_tid, my_tid, FALSE);
   }
 }
 
