@@ -2,20 +2,18 @@
 // muted-gold rule. Used only in empty states, page titles and the
 // About page, never on lookup results or dictionary pages.
 
+import "dart:io";
+
+import "package:dictbund/ui/book_easter_egg.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 
 class BookLogo extends StatelessWidget {
-  const BookLogo({super.key});
+  final double size;
+  const BookLogo({super.key, this.size = 160});
   @override
-  Widget build(BuildContext context) => Image.asset(
-    "assets/about.webp",
-    width: 52,
-    height: 52,
-    fit: BoxFit.contain,
-    filterQuality: FilterQuality.medium,
-    semanticLabel: "DictBund",
-  );
+  Widget build(BuildContext context) => InteractiveBookLogo(size: size);
 }
 
 /// The small terracotta starburst (assets/ornament.png), shown as it is.
@@ -55,12 +53,174 @@ class GoldRule extends StatelessWidget {
   }
 }
 
+/// A quiet, crisp toggle switch without Material 3's thumb-bloating animation.
+/// Uses compact desktop sizing and comfortable touch sizing on phones.
+class AppSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const AppSwitch({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Palette.of(context);
+    final desktop =
+        !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+    final width = desktop ? 34.0 : 42.0;
+    final height = desktop ? 20.0 : 24.0;
+    final thumb = desktop ? 14.0 : 18.0;
+    final enabled = onChanged != null;
+    final activeTrack = const Color(0xFF9B897A);
+    final trackColor = value ? activeTrack : palette.paper;
+    final borderColor = value ? activeTrack : palette.line;
+    final thumbColor = value
+        ? palette.surface
+        : palette.inkSoft.withValues(alpha: 0.50);
+
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => onChanged!(!value) : null,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: desktop ? 4 : 6,
+              vertical: desktop ? 6 : 8,
+            ),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
+              curve: Curves.easeOutCubic,
+              width: width,
+              height: height,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: trackColor,
+                borderRadius: BorderRadius.circular(height / 2),
+                border: Border.all(color: borderColor, width: 1),
+              ),
+              child: AnimatedAlign(
+                duration: const Duration(milliseconds: 110),
+                curve: Curves.easeOutCubic,
+                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: thumb,
+                  height: thumb,
+                  decoration: BoxDecoration(
+                    color: thumbColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An editorial section heading with an optional item count, a delicate fading
+/// gold-tinted rule, and an optional trailing action.
+class SectionHeader extends StatelessWidget {
+  final String title;
+  final int? count;
+  final Widget? trailing;
+
+  const SectionHeader({
+    super.key,
+    required this.title,
+    this.count,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Palette.of(context);
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Text(
+          count == null ? title : "$title · $count",
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: palette.inkSoft,
+            letterSpacing: 0.4,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Container(
+            height: 1,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  palette.gold.withValues(alpha: 0.42),
+                  palette.gold.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+      ],
+    );
+  }
+}
+
+/// Dictionary name with an optional quiet muted label beside it (e.g. `PONS  德英`).
+class DictionaryTitle extends StatelessWidget {
+  final String name;
+  final String label;
+  final TextStyle? style;
+  final Color? labelColor;
+  final double gap;
+
+  const DictionaryTitle({
+    super.key,
+    required this.name,
+    this.label = "",
+    this.style,
+    this.labelColor,
+    this.gap = 8,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Palette.of(context);
+    final nameText = Text(
+      name,
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (label.isEmpty) return nameText;
+    final labelStyle = (style ?? Theme.of(context).textTheme.bodyMedium)
+        ?.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          color: labelColor ?? palette.inkSoft,
+        );
+    return Row(
+      children: [
+        Flexible(child: nameText),
+        SizedBox(width: gap),
+        Text(label, style: labelStyle, maxLines: 1),
+      ],
+    );
+  }
+}
+
 /// A calm centred message with the starburst, for pages with nothing to show
-/// yet. [actions] are the buttons that fill the page.
+/// yet. [actions] are full-width buttons; [footer] holds lighter inline items
+/// such as recent-lookup chips.
 class EmptyState extends StatelessWidget {
   final String title;
   final String? message;
   final List<Widget> actions;
+  final Widget? footer;
   final Widget? ornament;
 
   const EmptyState({
@@ -68,6 +228,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.message,
     this.actions = const [],
+    this.footer,
     this.ornament = const Ornament(),
   });
 
@@ -110,6 +271,7 @@ class EmptyState extends StatelessWidget {
                     child: SizedBox(width: double.infinity, child: action),
                   ),
               ],
+              if (footer != null) ...[const SizedBox(height: 20), footer!],
             ],
           ),
         ),

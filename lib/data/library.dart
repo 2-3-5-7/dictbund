@@ -42,11 +42,30 @@ class MdxFiles {
     json["path"] as String,
     (json["resources"] as List? ?? const []).whereType<String>().toList(),
   );
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! MdxFiles ||
+        other.path != path ||
+        other.resources.length != resources.length) {
+      return false;
+    }
+    for (var i = 0; i < resources.length; i++) {
+      if (other.resources[i] != resources[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(path, Object.hashAll(resources));
 }
 
 class DictionaryEntry {
   final String id;
   final String name;
+
+  /// Optional short disambiguation label (e.g. "德英", "英德", "词典").
+  final String label;
 
   /// Shown in lookups. Off keeps it in the list but out of every tab.
   final bool enabled;
@@ -58,10 +77,13 @@ class DictionaryEntry {
   const DictionaryEntry({
     required this.id,
     required this.name,
+    this.label = "",
     this.enabled = true,
     this.web,
     this.mdx,
   }) : assert(web == null || mdx == null);
+
+  String get fullName => label.isEmpty ? name : "$name · $label";
 
   DictionaryKind get kind {
     final web = this.web;
@@ -75,6 +97,7 @@ class DictionaryEntry {
       DictionaryEntry(
         id: json["id"] as String,
         name: json["name"] as String? ?? "",
+        label: (json["label"] as String? ?? "").trim(),
         enabled: json["enabled"] as bool? ?? true,
         mdx: json["web"] == null && json["mdx"] is Map
             ? MdxFiles.fromJson(json["mdx"] as Map)
@@ -89,6 +112,7 @@ class DictionaryEntry {
   Map<String, dynamic> toJson() => {
     "id": id,
     "name": name,
+    if (label.isNotEmpty) "label": label,
     if (!enabled) "enabled": false,
     if (web != null) "web": web!.toJson(),
     if (mdx != null) "mdx": mdx!.toJson(),
@@ -96,12 +120,14 @@ class DictionaryEntry {
 
   DictionaryEntry copyWith({
     String? name,
+    String? label,
     bool? enabled,
     WebDictionaryConfig? web,
     MdxFiles? mdx,
   }) => DictionaryEntry(
     id: id,
     name: name ?? this.name,
+    label: label ?? this.label,
     enabled: enabled ?? this.enabled,
     web: web ?? this.web,
     mdx: mdx ?? this.mdx,

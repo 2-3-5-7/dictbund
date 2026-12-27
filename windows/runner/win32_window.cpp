@@ -3,6 +3,9 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+#include <cstdint>
+
 #include "resource.h"
 
 namespace {
@@ -25,6 +28,90 @@ constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
+
+constexpr const wchar_t kWindowBoundsRegKey[] =
+  L"Software\\org.dictbund\\DictBund\\Window";
+
+constexpr int kMinWindowWidth = 360;
+constexpr int kMinWindowHeight = 320;
+
+struct SavedWindowBounds {
+  int left = 0;
+  int top = 0;
+  int width = 0;
+  int height = 0;
+  bool maximized = false;
+};
+
+bool ReadRegInt(HKEY key, const wchar_t* name, int* out) {
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  if (RegGetValueW(key, nullptr, name, RRF_RT_REG_DWORD, nullptr, &value,
+                   &size) != ERROR_SUCCESS) {
+    return false;
+  }
+  *out = static_cast<int>(static_cast<int32_t>(value));
+  return true;
+}
+
+bool LoadWindowBounds(SavedWindowBounds* out) {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kWindowBoundsRegKey, 0, KEY_READ,
+                    &key) != ERROR_SUCCESS) {
+    return false;
+  }
+  int left = 0, top = 0, width = 0, height = 0, maximized = 0;
+  bool ok = ReadRegInt(key, L"Left", &left) &&
+            ReadRegInt(key, L"Top", &top) &&
+            ReadRegInt(key, L"Width", &width) &&
+            ReadRegInt(key, L"Height", &height);
+  ReadRegInt(key, L"Maximized", &maximized);
+  RegCloseKey(key);
+  if (!ok || width < kMinWindowWidth || height < kMinWindowHeight) {
+    return false;
+  }
+  out->left = left;
+  out->top = top;
+  out->width = width;
+  out->height = height;
+  out->maximized = maximized != 0;
+  return true;
+}
+
+void WriteRegInt(HKEY key, const wchar_t* name, int value) {
+  DWORD data = static_cast<DWORD>(static_cast<int32_t>(value));
+  RegSetValueExW(key, name, 0, REG_DWORD,
+                 reinterpret_cast<const BYTE*>(&data), sizeof(data));
+}
+
+void ClampBoundsToMonitor(SavedWindowBounds* bounds) {
+  RECT rect = {bounds->left, bounds->top, bounds->left + bounds->width,
+               bounds->top + bounds->height};
+  HMONITOR monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetMonitorInfoW(monitor, &info)) {
+    return;
+  }
+  const RECT& work = info.rcWork;
+  const int work_width = work.right - work.left;
+  const int work_height = work.bottom - work.top;
+  if (work_width <= 0 || work_height <= 0) {
+    return;
+  }
+  bounds->width =
+      std::clamp(bounds->width, (std::min)(kMinWindowWidth, work_width),
+                 work_width);
+  bounds->height =
+      std::clamp(bounds->height, (std::min)(kMinWindowHeight, work_height),
+                 work_height);
+  bounds->left =
+      std::clamp(bounds->left, static_cast<int>(work.left),
+                 static_cast<int>(work.right) - bounds->width);
+  bounds->top =
+      std::clamp(bounds->top, static_cast<int>(work.top),
+                 static_cast<int>(work.bottom) - bounds->height);
+}
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -128,16 +215,39 @@ bool Win32Window::Create(const std::wstring& title,
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
-  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  double scale_factor = dpi / 96.0;
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+  start_maximized_ = false;
+  has_shown_ = false;
+  has_normal_rect_ = false;
+
+  SavedWindowBounds saved;
+  if (LoadWindowBounds(&saved)) {
+    ClampBoundsToMonitor(&saved);
+    x = saved.left;
+    y = saved.top;
+    width = saved.width;
+    height = saved.height;
+    start_maximized_ = saved.maximized;
+    last_normal_rect_ = {x, y, x + width, y + height};
+    has_normal_rect_ = true;
+  } else {
+    const POINT target_point = {static_cast<LONG>(origin.x),
+                                static_cast<LONG>(origin.y)};
+    HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+    UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+    double scale_factor = dpi / 96.0;
+    x = Scale(origin.x, scale_factor);
+    y = Scale(origin.y, scale_factor);
+    width = Scale(size.width, scale_factor);
+    height = Scale(size.height, scale_factor);
+  }
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      x, y, width, height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {
@@ -150,7 +260,17 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  BOOL result = ShowWindow(window_handle_,
+                           start_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+  has_shown_ = true;
+  if (!start_maximized_ && window_handle_ != nullptr) {
+    RECT rect{};
+    if (GetWindowRect(window_handle_, &rect)) {
+      last_normal_rect_ = rect;
+      has_normal_rect_ = true;
+    }
+  }
+  return result;
 }
 
 // static
@@ -179,11 +299,27 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_CLOSE:
+      SaveWindowBounds();
+      break;
+
     case WM_DESTROY:
+      SaveWindowBounds();
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
         PostQuitMessage(0);
+      }
+      return 0;
+
+    case WM_EXITSIZEMOVE:
+      if (has_shown_ && !IsZoomed(hwnd) && !IsIconic(hwnd)) {
+        RECT rect{};
+        if (GetWindowRect(hwnd, &rect)) {
+          last_normal_rect_ = rect;
+          has_normal_rect_ = true;
+        }
+        SaveWindowBounds();
       }
       return 0;
 
@@ -204,11 +340,22 @@ Win32Window::MessageHandler(HWND hwnd,
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);
       }
+      if (has_shown_ &&
+          (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
+        if (wparam == SIZE_RESTORED) {
+          RECT win_rect{};
+          if (GetWindowRect(hwnd, &win_rect)) {
+            last_normal_rect_ = win_rect;
+            has_normal_rect_ = true;
+          }
+        }
+        SaveWindowBounds();
+      }
       return 0;
     }
 
     case WM_ACTIVATE:
-      if (child_content_ != nullptr) {
+      if (LOWORD(wparam) != WA_INACTIVE && child_content_ != nullptr) {
         SetFocus(child_content_);
       }
       return 0;
@@ -249,6 +396,16 @@ void Win32Window::SetChildContent(HWND content) {
   SetFocus(child_content_);
 }
 
+void Win32Window::FocusChildContent() {
+  if (child_content_ != nullptr && IsWindow(child_content_)) {
+    SetFocus(child_content_);
+  }
+}
+
+HWND Win32Window::GetChildContent() {
+  return child_content_;
+}
+
 RECT Win32Window::GetClientArea() {
   RECT frame;
   GetClientRect(window_handle_, &frame);
@@ -270,6 +427,46 @@ bool Win32Window::OnCreate() {
 
 void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
+}
+
+void Win32Window::SaveWindowBounds() noexcept {
+  if (!has_shown_ || window_handle_ == nullptr) {
+    return;
+  }
+  const bool maximized = IsZoomed(window_handle_) != FALSE;
+  RECT rect{};
+  if (!maximized && !IsIconic(window_handle_)) {
+    if (!GetWindowRect(window_handle_, &rect)) {
+      return;
+    }
+    last_normal_rect_ = rect;
+    has_normal_rect_ = true;
+  } else if (has_normal_rect_) {
+    rect = last_normal_rect_;
+  } else {
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(wp);
+    if (!GetWindowPlacement(window_handle_, &wp)) {
+      return;
+    }
+    rect = wp.rcNormalPosition;
+  }
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  if (width < kMinWindowWidth || height < kMinWindowHeight) {
+    return;
+  }
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kWindowBoundsRegKey, 0, nullptr, 0,
+                      KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+  WriteRegInt(key, L"Left", rect.left);
+  WriteRegInt(key, L"Top", rect.top);
+  WriteRegInt(key, L"Width", width);
+  WriteRegInt(key, L"Height", height);
+  WriteRegInt(key, L"Maximized", maximized ? 1 : 0);
+  RegCloseKey(key);
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

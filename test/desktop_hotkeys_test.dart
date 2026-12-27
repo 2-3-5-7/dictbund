@@ -1,0 +1,294 @@
+import "dart:io";
+
+import "package:dictbund/app.dart";
+import "package:dictbund/data/builtin.dart";
+import "package:dictbund/data/language_detector.dart";
+import "package:dictbund/data/lemma_lexicon.dart";
+import "package:dictbund/data/library.dart";
+import "package:dictbund/data/library_store.dart";
+import "package:dictbund/data/settings.dart";
+import "package:dictbund/data/word_analyzer.dart";
+import "package:dictbund/platform/android_bridge.dart";
+import "package:dictbund/platform/desktop_hotkeys.dart";
+import "package:dictbund/state/providers.dart";
+import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/settings_page.dart";
+import "package:dictbund/ui/theme.dart";
+import "package:flutter/services.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+
+final _detector = LanguageDetector.fromBytes(
+  File("assets/languages.json.gz").readAsBytesSync(),
+);
+
+final _analyzer = WordAnalyzer(_detector, {
+  for (final lang in ["de", "en"])
+    lang: LemmaLexicon(
+      ByteData.sublistView(File("assets/lemmas/$lang.bin").readAsBytesSync()),
+    ),
+});
+
+void main() {
+  group("Desktop hotkey parsing & CLI extraction", () {
+    test("parses valid desktop shortcuts and rejects bare letters", () {
+      final altF1 = parseDesktopHotkey("Alt+F1");
+      expect(altF1, isNotNull);
+      expect(altF1!.modifiers, HotkeyMods.alt);
+      expect(altF1.virtualKey, 0x70);
+      expect(altF1.canonical, "Alt+F1");
+
+      final ctrlAltD = parseDesktopHotkey("alt + ctrl + d");
+      expect(ctrlAltD, isNotNull);
+      expect(ctrlAltD!.modifiers, HotkeyMods.ctrl | HotkeyMods.alt);
+      expect(ctrlAltD.virtualKey, 0x44);
+      expect(ctrlAltD.canonical, "Ctrl+Alt+D");
+
+      final bareF2 = parseDesktopHotkey("f2");
+      expect(bareF2?.canonical, "F2");
+
+      expect(parseDesktopHotkey("a"), isNull);
+      expect(parseDesktopHotkey(""), isNull);
+      expect(parseDesktopHotkey("Ctrl+"), isNull);
+    });
+
+    test("extractStartupLookupArg parses --lookup flags", () {
+      expect(extractStartupLookupArg(["--lookup", "Haus"]), "Haus");
+      expect(
+        extractStartupLookupArg(["--foo", "--lookup=Guten Morgen"]),
+        "Guten Morgen",
+      );
+      expect(extractStartupLookupArg(["--other"]), isNull);
+    });
+
+    test("AppSettings persists desktop shortcut preferences", () {
+      const defaults = AppSettings();
+      expect(defaults.summonHotkey, defaultSummonHotkey);
+      expect(defaults.doubleCtrlCLookup, isTrue);
+      expect(defaults.altDoubleClickLookup, isTrue);
+
+      final custom = defaults
+          .withSummonHotkey("Ctrl+Alt+D")
+          .withDoubleCtrlCLookup(false)
+          .withAltDoubleClickLookup(false);
+      final restored = AppSettings.fromJson(custom.toJson());
+      expect(restored.summonHotkey, "Ctrl+Alt+D");
+      expect(restored.doubleCtrlCLookup, isFalse);
+      expect(restored.altDoubleClickLookup, isFalse);
+
+      final cleared = custom.withSummonHotkey("");
+      expect(AppSettings.fromJson(cleared.toJson()).summonHotkey, "");
+    });
+  });
+
+  testWidgets(
+    "SettingsPage shows desktop shortcuts only on Windows and saves changes",
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 900);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.localesTestValue = const [Locale("zh", "CN")];
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+
+      final store = MemorySettingsStore();
+
+      Widget buildSettings(TargetPlatform platform) => ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(store),
+          initialSettingsProvider.overrideWithValue(store.settings),
+        ],
+        child: MaterialApp(
+          locale: const Locale("zh", "CN"),
+          supportedLocales: const [Locale("zh", "CN"), Locale("en")],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: buildTheme(Palette.light).copyWith(platform: platform),
+          home: const SettingsPage(),
+        ),
+      );
+
+      // Hidden on Android.
+      await tester.pumpWidget(buildSettings(TargetPlatform.android));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey("desktopShortcutsCard")), findsNothing);
+
+      // Shown on Windows.
+      await tester.pumpWidget(buildSettings(TargetPlatform.windows));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey("desktopShortcutsCard")),
+        findsOneWidget,
+      );
+      expect(find.text("Alt+F1"), findsOneWidget);
+
+      // Toggle Double Ctrl+C off.
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey("settingsDoubleCtrlCTile")),
+          matching: find.byType(AppSwitch),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(store.settings.doubleCtrlCLookup, isFalse);
+
+      // Open hotkey recorder, record Ctrl+Alt+D, and save.
+      await tester.tap(find.byKey(const ValueKey("settingsSummonHotkeyTile")));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey("hotkeyRecorderPreview")),
+        findsOneWidget,
+      );
+      await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.controlLeft,
+        platform: "windows",
+      );
+      await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.altLeft,
+        platform: "windows",
+      );
+      await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.keyD,
+        platform: "windows",
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyD, platform: "windows");
+      await tester.sendKeyUpEvent(
+        LogicalKeyboardKey.altLeft,
+        platform: "windows",
+      );
+      await tester.sendKeyUpEvent(
+        LogicalKeyboardKey.controlLeft,
+        platform: "windows",
+      );
+      await tester.pumpAndSettle();
+      expect(find.text("Ctrl+Alt+D"), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey("hotkeySaveBtn")));
+      await tester.pumpAndSettle();
+      expect(store.settings.summonHotkey, "Ctrl+Alt+D");
+      expect(find.text("Ctrl+Alt+D"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "External summon and lookup events switch to LookupPage and act immediately",
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.localesTestValue = const [Locale("zh", "CN")];
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+
+      final library = addBuiltIns(Library.empty).library.copyWith(
+        dictionaries: [const DictionaryEntry(id: "demo", name: "Demo")],
+      );
+      final store = MemoryLibraryStore(library);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            wordAnalyzerProvider.overrideWithValue(_analyzer),
+            libraryStoreProvider.overrideWithValue(store),
+            initialLibraryProvider.overrideWithValue(store.library),
+            settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+          ],
+          child: const DictBundApp(),
+        ),
+      );
+
+      // Navigate away to Settings tab.
+      await tester.tap(find.byKey(const ValueKey("nav_3")));
+      await tester.pumpAndSettle();
+
+      // External lookup brings us back to Lookup tab and fills & searches the word.
+      DesktopHotkeys.instance.dispatch(const LookupTextEvent("Häusern"));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey("searchField")),
+      );
+      expect(field.controller!.text, "Häusern");
+
+      // Navigate away again, then summon -> switches back to Lookup and selects all text.
+      var minimized = 0;
+      DesktopHotkeys.instance.onMinimizeForTest = () => minimized++;
+      addTearDown(() => DesktopHotkeys.instance.onMinimizeForTest = null);
+
+      await tester.tap(find.byKey(const ValueKey("nav_3")));
+      await tester.pumpAndSettle();
+      DesktopHotkeys.instance.dispatch(
+        const SummonLookupEvent(inForeground: true),
+      );
+      await tester.pumpAndSettle();
+      expect(minimized, 0);
+      expect(field.controller!.selection.baseOffset, 0);
+      expect(field.controller!.selection.extentOffset, "Häusern".length);
+
+      // Pressing summon again while already focused in search box minimizes the window.
+      DesktopHotkeys.instance.dispatch(
+        const SummonLookupEvent(inForeground: true),
+      );
+      await tester.pumpAndSettle();
+      expect(minimized, 1);
+    },
+  );
+
+  testWidgets(
+    "Android PopupLookupShell renders half-screen sheet, looks up word, expands and closes",
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.localesTestValue = const [Locale("zh", "CN")];
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+
+      var closed = 0;
+      String? expandedWord;
+      AndroidBridge.instance.onClosePopupForTest = () => closed++;
+      AndroidBridge.instance.onOpenFullAppForTest = (w) => expandedWord = w;
+      addTearDown(() {
+        AndroidBridge.instance.onClosePopupForTest = null;
+        AndroidBridge.instance.onOpenFullAppForTest = null;
+      });
+
+      final library = addBuiltIns(Library.empty).library.copyWith(
+        dictionaries: [const DictionaryEntry(id: "demo", name: "Demo")],
+      );
+      final store = MemoryLibraryStore(library);
+
+      DesktopHotkeys.instance.dispatch(const LookupTextEvent("gefangen"));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            wordAnalyzerProvider.overrideWithValue(_analyzer),
+            libraryStoreProvider.overrideWithValue(store),
+            initialLibraryProvider.overrideWithValue(store.library),
+            settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+          ],
+          child: const DictBundApp(popupMode: true),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Half-screen sheet (~66% of 915px) leaves top backdrop visible.
+      final sheetSize = tester.getSize(
+        find.byKey(const ValueKey("popupSheet")),
+      );
+      expect(sheetSize.height, inInclusiveRange(550.0, 660.0));
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey("searchField")),
+      );
+      expect(field.controller!.text, "gefangen");
+
+      // Expand button forwards the current word to the full app.
+      await tester.tap(find.byKey(const ValueKey("popupExpandBtn")));
+      await tester.pump();
+      expect(expandedWord, "gefangen");
+
+      // Tapping top backdrop dismisses the popup.
+      await tester.tap(find.byKey(const ValueKey("popupBackdrop")));
+      await tester.pump();
+      expect(closed, 1);
+    },
+  );
+}

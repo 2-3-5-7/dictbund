@@ -4,23 +4,124 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:dictbund/web/preload_window.dart";
 import "package:path/path.dart" as p;
+
+const defaultSummonHotkey = "Alt+F1";
 
 class AppSettings {
   /// Null fits the current preset automatically.
   final double? dictionaryWidth;
-  const AppSettings({this.dictionaryWidth});
 
-  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-    dictionaryWidth: (json["dictionaryWidth"] as num?)?.toDouble(),
-  );
+  /// Maximum number of web dictionaries kept loaded concurrently.
+  /// `null` uses the device default (8 on desktop, 3 on mobile); `0` means all.
+  final int? webPreloadLimit;
+
+  /// Windows-only: start WebView2 with `--remote-debugging-port=9222` on
+  /// `127.0.0.1` so Chrome DevTools / AI tools can inspect live dictionary DOM.
+  final bool webRemoteDebug;
+
+  /// Windows-only: global hotkey to bring DictBund to front and focus search.
+  /// Empty string disables the global summon hotkey.
+  final String summonHotkey;
+
+  /// Windows-only: press Ctrl+C twice quickly to look up clipboard text.
+  final bool doubleCtrlCLookup;
+
+  /// Windows-only: hold Alt and double-click a word to copy, restore clipboard,
+  /// and look it up.
+  final bool altDoubleClickLookup;
+
+  /// Device-local directories recursively scanned for offline MDX/MDD files.
+  final List<String> localDictionaryFolders;
+
+  const AppSettings({
+    this.dictionaryWidth,
+    this.webPreloadLimit,
+    this.webRemoteDebug = false,
+    this.summonHotkey = defaultSummonHotkey,
+    this.doubleCtrlCLookup = true,
+    this.altDoubleClickLookup = true,
+    this.localDictionaryFolders = const [],
+  });
+
+  int effectiveWebPreloadLimit({required bool mobile}) =>
+      webPreloadLimit ??
+      (mobile ? defaultMobileWebPreloadLimit : defaultDesktopWebPreloadLimit);
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final rawLimit = (json["webPreloadLimit"] as num?)?.toInt();
+    return AppSettings(
+      dictionaryWidth: (json["dictionaryWidth"] as num?)?.toDouble(),
+      webPreloadLimit: rawLimit != null && rawLimit >= 0 ? rawLimit : null,
+      webRemoteDebug: json["webRemoteDebug"] == true,
+      summonHotkey: json.containsKey("summonHotkey")
+          ? (json["summonHotkey"] as String? ?? "").trim()
+          : defaultSummonHotkey,
+      doubleCtrlCLookup: json["doubleCtrlCLookup"] as bool? ?? true,
+      altDoubleClickLookup: json["altDoubleClickLookup"] as bool? ?? true,
+      localDictionaryFolders: [
+        for (final item in json["localDictionaryFolders"] as List? ?? const [])
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      ],
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     if (dictionaryWidth != null) "dictionaryWidth": dictionaryWidth,
+    if (webPreloadLimit != null) "webPreloadLimit": webPreloadLimit,
+    if (webRemoteDebug) "webRemoteDebug": true,
+    if (summonHotkey != defaultSummonHotkey) "summonHotkey": summonHotkey,
+    if (!doubleCtrlCLookup) "doubleCtrlCLookup": false,
+    if (!altDoubleClickLookup) "altDoubleClickLookup": false,
+    if (localDictionaryFolders.isNotEmpty)
+      "localDictionaryFolders": localDictionaryFolders,
   };
 
+  AppSettings copyWith({
+    double? Function()? dictionaryWidth,
+    int? Function()? webPreloadLimit,
+    bool? webRemoteDebug,
+    String? summonHotkey,
+    bool? doubleCtrlCLookup,
+    bool? altDoubleClickLookup,
+    List<String>? localDictionaryFolders,
+  }) => AppSettings(
+    dictionaryWidth: dictionaryWidth != null
+        ? dictionaryWidth()
+        : this.dictionaryWidth,
+    webPreloadLimit: webPreloadLimit != null
+        ? webPreloadLimit()
+        : this.webPreloadLimit,
+    webRemoteDebug: webRemoteDebug ?? this.webRemoteDebug,
+    summonHotkey: summonHotkey ?? this.summonHotkey,
+    doubleCtrlCLookup: doubleCtrlCLookup ?? this.doubleCtrlCLookup,
+    altDoubleClickLookup: altDoubleClickLookup ?? this.altDoubleClickLookup,
+    localDictionaryFolders:
+        localDictionaryFolders ?? this.localDictionaryFolders,
+  );
+
+  AppSettings withLocalDictionaryFolders(List<String> folders) =>
+      copyWith(localDictionaryFolders: List<String>.unmodifiable(folders));
+
   AppSettings withDictionaryWidth(double? width) =>
-      AppSettings(dictionaryWidth: width);
+      copyWith(dictionaryWidth: () => width);
+
+  AppSettings withWebPreloadLimit(int? limit) => copyWith(
+    webPreloadLimit: () => limit != null && limit >= 0 ? limit : null,
+  );
+
+  AppSettings withWebRemoteDebug(bool enabled) =>
+      copyWith(webRemoteDebug: enabled);
+
+  AppSettings withSummonHotkey(String hotkey) =>
+      copyWith(summonHotkey: hotkey.trim());
+
+  AppSettings withDoubleCtrlCLookup(bool enabled) =>
+      copyWith(doubleCtrlCLookup: enabled);
+
+  AppSettings withAltDoubleClickLookup(bool enabled) =>
+      copyWith(altDoubleClickLookup: enabled);
 }
 
 abstract interface class SettingsStore {

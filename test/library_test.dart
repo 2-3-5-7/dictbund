@@ -22,7 +22,7 @@ void main() {
   group("Library", () {
     test("round-trips through JSON", () {
       final library = Library.empty
-          .addDictionary(web("a"))
+          .addDictionary(web("a").copyWith(label: "德英"))
           .addDictionary(web("b", enabled: false))
           .addPreset(
             const Preset(
@@ -38,6 +38,10 @@ void main() {
           );
       final back = Library.decode(library.encode());
       expect(back.dictionaries.map((d) => d.id), ["a", "b"]);
+      expect(back.dictionary("a")!.label, "德英");
+      expect(back.dictionary("a")!.fullName, "Dict a · 德英");
+      expect(back.dictionary("b")!.label, "");
+      expect(back.dictionary("b")!.fullName, "Dict b");
       expect(back.dictionary("b")!.enabled, isFalse);
       expect(back.presets.single.dictionaryIds, ["b", "a"]);
       expect(back.presets.single.rule, library.presets.single.rule);
@@ -200,6 +204,30 @@ void main() {
       expect((await store.load()).dictionaries.single.id, "a");
       expect(File("${dir.path}/library.json.tmp").existsSync(), isFalse);
     });
+
+    test(
+      "custom CSS edits on built-in dictionaries persist across reload",
+      () async {
+        final store = FileLibraryStore.inDirectory(dir);
+        final initial = addBuiltIns(Library.empty).library;
+        final pons = initial.dictionaries.firstWhere(
+          (d) => d.name == "PONS (DE-EN)",
+        );
+        const customCss = "/* 我的自定义规则 */\n.banner { display: none; }";
+        final edited = initial.updateDictionary(
+          pons.copyWith(web: pons.web!.copyWith(css: customCss)),
+        );
+        await store.save(edited);
+        final reloaded = await store.load();
+        expect(
+          reloaded.dictionaries
+              .firstWhere((d) => d.name == "PONS (DE-EN)")
+              .web!
+              .css,
+          customCss,
+        );
+      },
+    );
 
     test("an unreadable library is kept aside", () async {
       File("${dir.path}/library.json").writeAsStringSync("{not json");

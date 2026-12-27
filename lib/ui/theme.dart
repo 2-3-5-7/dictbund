@@ -56,9 +56,10 @@ class Palette {
   static Palette of(BuildContext context) => light;
 }
 
-/// Serif for headings: the system's own serif faces, so no font files
-/// ship with the app.
+/// Headings: prefer installed Noto Sans CJK SC on Windows, falling back to
+/// Microsoft YaHei UI and system serifs so no font files ship with the app.
 List<String> get headingFonts => [
+  if (!kIsWeb && Platform.isWindows) "Noto Sans CJK SC",
   if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
   "Georgia",
   "Noto Serif",
@@ -69,12 +70,13 @@ List<String> get headingFonts => [
   "serif",
 ];
 
-/// Body text. On Windows, Microsoft YaHei UI comes first so Chinese text
-/// keeps one weight instead of mixing in a Japanese face.
+/// Body text. On Windows, prefer system-installed Noto Sans CJK SC and fall
+/// back cleanly to Microsoft YaHei UI so Chinese text stays consistent even on
+/// PCs without Noto installed.
 List<String> get bodyFonts => [
-  if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
   "Noto Sans CJK SC",
   "Source Han Sans SC",
+  if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
   "PingFang SC",
 ];
 
@@ -104,11 +106,23 @@ ThemeData buildTheme(Palette p) {
     outline: p.line,
     outlineVariant: p.line,
   );
+  final desktop =
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
   final base = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.paper,
-    fontFamily: !kIsWeb && Platform.isWindows ? "Microsoft YaHei UI" : null,
+    visualDensity: VisualDensity.adaptivePlatformDensity,
+    splashFactory: desktop ? NoSplash.splashFactory : null,
+    splashColor: desktop ? Colors.transparent : null,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.windows: _QuietFadeTransitionsBuilder(),
+        TargetPlatform.linux: _QuietFadeTransitionsBuilder(),
+        TargetPlatform.macOS: _QuietFadeTransitionsBuilder(),
+      },
+    ),
+    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
     fontFamilyFallback: bodyFonts,
   );
   TextStyle? serif(TextStyle? style, {FontWeight weight = FontWeight.w600}) =>
@@ -119,10 +133,29 @@ ThemeData buildTheme(Palette p) {
         color: p.ink,
       );
   final text = base.textTheme;
-  final radius = BorderRadius.circular(14);
+  final cardRadius = BorderRadius.circular(12);
+  final controlRadius = BorderRadius.circular(9);
   final quietBorder = OutlineInputBorder(
-    borderRadius: radius,
+    borderRadius: controlRadius,
     borderSide: BorderSide(color: p.line),
+  );
+  final buttonMinSize = desktop ? const Size(52, 36) : const Size(64, 44);
+  final buttonPadding = desktop
+      ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
+      : const EdgeInsets.symmetric(horizontal: 18, vertical: 11);
+  // Keep UI font sizes on even integers (12 / 14 / 16 / ...) so 150% Windows
+  // DPI maps to exact physical pixels without half-pixel horizontal blur.
+  final buttonText = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w400,
+    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
+    fontFamilyFallback: bodyFonts,
+  );
+  final navLabelText = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
+    fontFamilyFallback: bodyFonts,
   );
   return base.copyWith(
     textTheme: text.copyWith(
@@ -140,12 +173,35 @@ ThemeData buildTheme(Palette p) {
       titleTextStyle: serif(text.titleLarge),
     ),
     dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
+    scrollbarTheme: ScrollbarThemeData(
+      radius: const Radius.circular(8),
+      crossAxisMargin: 3,
+      mainAxisMargin: 6,
+      trackColor: const WidgetStatePropertyAll(Colors.transparent),
+      trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
+      thickness: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.dragged)
+            ? 7.0
+            : 5.0,
+      ),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.dragged)) {
+          return p.inkSoft.withValues(alpha: 0.52);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return p.inkSoft.withValues(alpha: 0.38);
+        }
+        return p.inkSoft.withValues(alpha: 0.20);
+      }),
+    ),
     cardTheme: CardThemeData(
       color: p.surface,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: radius,
+        borderRadius: cardRadius,
         side: BorderSide(color: p.line),
       ),
     ),
@@ -155,24 +211,75 @@ ThemeData buildTheme(Palette p) {
       border: quietBorder,
       enabledBorder: quietBorder,
       focusedBorder: quietBorder.copyWith(
-        borderSide: BorderSide(color: p.accent, width: 1.4),
+        borderSide: const BorderSide(color: Color(0xFF8F8277), width: 1.2),
       ),
+      floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+        if (states.contains(WidgetState.error)) {
+          return TextStyle(color: scheme.error);
+        }
+        return TextStyle(
+          color: states.contains(WidgetState.focused) ? p.ink : p.inkSoft,
+        );
+      }),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: p.ink,
+      selectionColor: p.gold.withValues(alpha: 0.26),
+      selectionHandleColor: p.inkSoft,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        minimumSize: const Size(64, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: controlRadius),
+        minimumSize: buttonMinSize,
+        padding: buttonPadding,
+        textStyle: buttonText,
+        elevation: 0,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: p.ink,
+        backgroundColor: p.surface,
         side: BorderSide(color: p.line),
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        minimumSize: const Size(64, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: controlRadius),
+        minimumSize: buttonMinSize,
+        padding: buttonPadding,
+        textStyle: buttonText,
       ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: p.ink,
+        shape: RoundedRectangleBorder(borderRadius: controlRadius),
+        minimumSize: desktop ? const Size(44, 34) : const Size(48, 40),
+        padding: desktop
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        textStyle: buttonText,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: controlRadius),
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: p.line)),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.selected) ? p.raised : p.surface,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? p.ink : p.inkSoft,
+        ),
+        textStyle: WidgetStatePropertyAll(buttonText.copyWith(fontSize: 12)),
+      ),
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: p.surface,
+      selectedColor: p.raised,
+      side: BorderSide(color: p.line),
+      shape: RoundedRectangleBorder(borderRadius: controlRadius),
+      labelStyle: buttonText.copyWith(color: p.ink, fontSize: 12),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: p.surface,
@@ -184,12 +291,17 @@ ThemeData buildTheme(Palette p) {
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: p.surface,
       indicatorColor: p.accentSoft,
+      indicatorShape: RoundedRectangleBorder(borderRadius: controlRadius),
+      selectedIconTheme: IconThemeData(color: p.ink, size: 22),
+      unselectedIconTheme: IconThemeData(color: p.inkSoft, size: 21),
+      selectedLabelTextStyle: navLabelText.copyWith(color: p.ink),
+      unselectedLabelTextStyle: navLabelText.copyWith(color: p.inkSoft),
       labelType: NavigationRailLabelType.all,
     ),
     tabBarTheme: TabBarThemeData(
-      labelColor: p.accent,
+      labelColor: p.ink,
       unselectedLabelColor: p.inkSoft,
-      indicatorColor: p.accent,
+      indicatorColor: p.inkSoft,
       dividerColor: p.line,
       tabAlignment: TabAlignment.start,
     ),
@@ -197,26 +309,74 @@ ThemeData buildTheme(Palette p) {
       backgroundColor: p.paper,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.paper,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.line),
+      ),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: p.inkSoft,
-      shape: RoundedRectangleBorder(borderRadius: radius),
+      shape: RoundedRectangleBorder(borderRadius: cardRadius),
     ),
     switchTheme: SwitchThemeData(
-      trackOutlineColor: WidgetStatePropertyAll(p.line),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      splashRadius: 0,
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? Colors.transparent : p.line,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? const Color(0xFF9B897A)
+            : p.paper,
+      ),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? p.surface
+            : p.inkSoft.withValues(alpha: 0.48),
+      ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 550),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: p.ink,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      textStyle: navLabelText.copyWith(color: p.paper, fontSize: 12),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: p.ink,
       contentTextStyle: TextStyle(color: p.paper),
-      shape: RoundedRectangleBorder(borderRadius: radius),
+      shape: RoundedRectangleBorder(borderRadius: controlRadius),
     ),
   );
+}
+
+class _QuietFadeTransitionsBuilder extends PageTransitionsBuilder {
+  const _QuietFadeTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+    );
+    return FadeTransition(opacity: fade, child: child);
+  }
 }

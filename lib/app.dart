@@ -1,9 +1,11 @@
+import "package:dictbund/ui/popup_shell.dart";
 import "package:dictbund/ui/shell.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:material_ui/material_ui.dart";
 
 class DictBundApp extends StatelessWidget {
-  const DictBundApp({super.key});
+  final bool popupMode;
+  const DictBundApp({super.key, this.popupMode = false});
 
   static const _chinese = Locale.fromSubtags(
     languageCode: "zh",
@@ -23,7 +25,7 @@ class DictBundApp extends StatelessWidget {
       localeResolutionCallback: (locale, supported) =>
           locale?.languageCode == "en" ? const Locale("en") : _chinese,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: const Shell(),
+      home: popupMode ? const PopupLookupShell() : const Shell(),
     );
   }
 }

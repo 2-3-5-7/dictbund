@@ -6,6 +6,7 @@ import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/mdx/mdx_book.dart";
+import "package:dictbund/mdx/mdx_cache.dart";
 import "package:dictbund/mdx/mdx_files.dart";
 import "package:flutter_test/flutter_test.dart";
 
@@ -13,16 +14,11 @@ class _Profiles implements AiProfiles {
   final String endpoint;
   _Profiles(this.endpoint);
   @override
-  Future<AiService> defaultService() async => AiService.custom;
-  @override
   Future<AiProfile?> read(AiService service) async =>
-      AiProfile(endpoint, "fallback", "local-test-key");
+      AiProfile(endpoint, "local-test-key");
   @override
-  Future<void> save(
-    AiService service,
-    AiProfile? profile, {
-    bool makeDefault = false,
-  }) => throw UnimplementedError();
+  Future<void> save(AiService service, AiProfile? profile) =>
+      throw UnimplementedError();
 }
 
 // A small uncompressed MDict 1.0 file containing only test-owned data.
@@ -94,7 +90,10 @@ void main() {
           .dictionary("d")!;
       expect(saved.kind, DictionaryKind.local);
       expect(saved.mdx!.resources, [mdd]);
-      final book = MdxBook(saved.mdx!);
+      final book = MdxBook(
+        saved.mdx!,
+        cache: MdxIndexCache.inDirectory(Directory("${dir.path}/cache")),
+      );
       addTearDown(book.close);
       final result = await book.lookup("Gebäude");
       expect(result, contains("<b>房屋</b>"));
@@ -108,41 +107,167 @@ void main() {
     },
   );
 
+  test("MdxIndexCache builds .cidx outside user folder, reloads from cache, and clears cleanly", () async {
+    final userDir = await Directory.systemTemp.createTemp("dictbund-mdx-");
+    final cacheDir = await Directory.systemTemp.createTemp("dictbund-cidx-");
+    addTearDown(() {
+      userDir.deleteSync(recursive: true);
+      cacheDir.deleteSync(recursive: true);
+    });
+    final sub = await Directory("${userDir.path}/de").create();
+    final mdxPath = await fixture(sub, "Langenscheidt.mdx", {
+      "Haus": utf8.encode('<link rel="stylesheet" href="side.css"><b>房子</b>'),
+    });
+    await fixture(sub, "Langenscheidt.mdd", {
+      r"\a.png": [1, 2, 3],
+    });
+    await fixture(sub, "Langenscheidt.1.mdd", {
+      r"\b.png": [4, 5, 6],
+    });
+    await File("${sub.path}/side.css").writeAsString("b{font-weight:700}");
+
+    // Recursive folder scan finds subfolder MDX and auto-pairs multi-volume MDDs.
+    final discovered = await MdxImporter.scanFolders([userDir.path]);
+    expect(discovered.length, 1);
+    expect(
+      normalizeDictionaryPath(discovered.single.path),
+      normalizeDictionaryPath(mdxPath),
+    );
+    expect(discovered.single.resources.length, 2);
+
+    // First sync adds dictionary; renaming and adding to preset survives refresh.
+    final first = MdxImporter.syncToLibrary(
+      Library.empty,
+      discovered,
+      scannedFolders: [userDir.path],
+    );
+    expect(first.added, 1);
+    final renamed = first.library.dictionaries.single.copyWith(
+      name: "朗氏德语",
+      label: "德中",
+    );
+    final withCustom = first.library.updateDictionary(renamed);
+    final second = MdxImporter.syncToLibrary(
+      withCustom,
+      discovered,
+      scannedFolders: [userDir.path],
+    );
+    expect(second.changed, isFalse);
+    expect(second.library.dictionaries.single.name, "朗氏德语");
+    expect(second.library.dictionaries.single.label, "德中");
+
+    // Opening with MdxIndexCache writes .cidx to cacheDir (never userDir) and loads sidecar CSS.
+    final cache = MdxIndexCache.inDirectory(cacheDir);
+    final book1 = MdxBook(renamed.mdx!, cache: cache);
+    final html = await book1.lookup("Haus");
+    await book1.close();
+    expect(html, contains("b{font-weight:700}"));
+    expect(
+      userDir.listSync(recursive: true).where((e) => e.path.endsWith(".cidx")),
+      isEmpty,
+    );
+    final stats = await cache.stats();
+    expect(stats.count, greaterThanOrEqualTo(1));
+    expect(stats.bytes, greaterThan(0));
+
+    // Second open reads directly from .cidx cache cleanly.
+    final book2 = MdxBook(renamed.mdx!, cache: cache);
+    expect(await book2.lookup("Haus"), html);
+    await book2.close();
+
+    // Clearing cache removes all .cidx files.
+    await cache.clear();
+    expect((await cache.stats()).count, 0);
+
+    // Deleting the MDX file and rescanning removes it from the library.
+    await File(mdxPath).delete();
+    final afterDelete = MdxImporter.syncToLibrary(
+      second.library,
+      await MdxImporter.scanFolders([userDir.path]),
+      scannedFolders: [userDir.path],
+    );
+    expect(afterDelete.removed, 1);
+    expect(afterDelete.library.dictionaries, isEmpty);
+  });
+
   test(
-    "API uses local credentials, overrides model and selects sentence prompt",
+    "API fetches models, streams SSE deltas, and selects sentence prompt",
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
-      final url = "http://127.0.0.1:${server.port}";
+      final url = "http://127.0.0.1:${server.port}/v1/chat/completions";
       final profiles = _Profiles(url);
       final received = <String>[];
       server.listen((req) async {
+        expect(req.headers.value("Authorization"), "Bearer local-test-key");
+        if (req.uri.path == "/v1/models") {
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(
+            '{"data":[{"id":"deepseek-reasoner"},{"id":"deepseek-chat"}]}',
+          );
+          await req.response.close();
+          return;
+        }
         final body = jsonDecode(await utf8.decoder.bind(req).join());
         received.add(body["messages"][0]["content"] as String);
-        if (body["model"] == "fallback") {
-          expect(req.headers.value("x-api-key"), "local-test-key");
-          req.response.write('{"content":[{"type":"text","text":"Claude"}]}');
+        expect(body["model"], "deepseek-chat");
+        if (body["stream"] == true) {
+          req.response.headers.contentType = ContentType(
+            "text",
+            "event-stream",
+            charset: "utf-8",
+          );
+          req.response.write(
+            'data: {"choices":[{"delta":{"content":"早"}}]}\n\n',
+          );
+          req.response.write(
+            'data: {"choices":[{"delta":{"content":"上好"}}]}\n\n',
+          );
+          req.response.write("data: [DONE]\n\n");
         } else {
-          expect(req.headers.value("Authorization"), "Bearer local-test-key");
-          expect(body["model"], "override");
-          req.response.write('{"choices":[{"message":{"content":"早上好"}}]}');
+          req.response.headers.contentType = ContentType.json;
+          req.response.write('{"choices":[{"message":{"content":"房子"}}]}');
         }
         await req.response.close();
       });
+
+      expect(
+        AiProfile.modelsUri("https://openrouter.ai/api/v1/chat/completions")
+            .toString(),
+        "https://openrouter.ai/api/v1/models",
+      );
+      expect(
+        AiProfile.modelsUri("https://api.deepseek.com/chat/completions")
+            .toString(),
+        "https://api.deepseek.com/models",
+      );
+
+      final models = await AiRequest(profiles)
+          .fetchModels(AiService.deepseek, AiProfile(url, "local-test-key"));
+      expect(models, ["deepseek-chat", "deepseek-reasoner"]);
+
       const api = WebDictionaryApi(
-        model: "override",
+        provider: "deepseek",
+        model: "deepseek-chat",
         prompt: "Define <word>",
         translationPrompt: "Translate <word>",
       );
-      expect(await AiRequest(profiles).lookup(api, "Guten Morgen"), "早上好");
-      expect(
-        await AiRequest(profiles)
-            .lookup(api.copyWith(provider: "anthropic", model: ""), "Haus"),
-        "Claude",
-      );
-      expect(received, ["Translate Guten Morgen", "Define Haus"]);
+      expect(await AiRequest(profiles).lookup(api, "Haus"), "房子");
+
+      final req = AiRequest(profiles);
+      final target = await req.resolve(api);
+      final chunks = await req.streamChatResolved(target, [
+        AiMessage.user(api.promptFor("Guten Morgen")),
+      ]).toList();
+      expect(chunks, ["早", "上好"]);
+
+      expect(received, ["Define Haus", "Translate Guten Morgen"]);
       expect(jsonEncode(api.toJson()), isNot(contains("local-test-key")));
       expect(AiProfile.validEndpoint("http://example.org"), isFalse);
+      await expectLater(
+        AiRequest(profiles).lookup(api.copyWith(model: ""), "x"),
+        throwsA(AiFailure.setup),
+      );
       await expectLater(
         AiRequest(profiles)
             .lookup(api.copyWith(provider: "no-such-service"), "x"),

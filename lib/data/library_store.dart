@@ -29,7 +29,10 @@ class FileLibraryStore implements LibraryStore {
       final json = (jsonDecode(await file.readAsString()) as Map)
           .cast<String, dynamic>();
       final library = Library.fromJson(json);
-      return json["version"] == 1 ? upgradeBuiltinRules(library) : library;
+      final withRules = json["version"] == 1
+          ? upgradeBuiltinRules(library)
+          : library;
+      return upgradeBuiltinCss(withRules);
     } on FormatException {
       // Keep the unreadable file for inspection and start empty.
       await file.rename("${file.path}.broken");

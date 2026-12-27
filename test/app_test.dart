@@ -53,38 +53,48 @@ void screen(WidgetTester tester, double width, double height) {
 class _CountingProfiles implements AiProfiles {
   int requests = 0;
   @override
-  Future<AiService> defaultService() async => AiService.openai;
-  @override
   Future<AiProfile?> read(AiService service) async {
     requests++;
     return null;
   }
 
   @override
-  Future<void> save(
-    AiService service,
-    AiProfile? profile, {
-    bool makeDefault = false,
-  }) => throw UnimplementedError();
+  Future<void> save(AiService service, AiProfile? profile) =>
+      throw UnimplementedError();
+}
+
+class _MemoryProfiles implements AiProfiles {
+  final Map<AiService, AiProfile> _saved = {};
+
+  @override
+  Future<AiProfile?> read(AiService service) async => _saved[service];
+
+  @override
+  Future<void> save(AiService service, AiProfile? profile) async {
+    if (profile == null) {
+      _saved.remove(service);
+    } else {
+      _saved[service] = profile;
+    }
+  }
 }
 
 void main() {
-  testWidgets("only the active API tab asks once, and manual waits for send", (
+  testWidgets("only the active API tab asks once and retries on demand", (
     tester,
   ) async {
     final profiles = _CountingProfiles();
-    Future<void> show(
-      String word, {
-      bool manual = false,
-      bool active = true,
-    }) async {
+    Future<void> show(String word, {bool active = true}) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [aiProfilesProvider.overrideWithValue(profiles)],
           child: MaterialApp(
             home: Scaffold(
               body: ApiResult(
-                config: WebDictionaryApi(manual: manual),
+                config: const WebDictionaryApi(
+                  provider: "openrouter",
+                  model: "openai/gpt-4o-mini",
+                ),
                 word: word,
                 active: active,
               ),
@@ -103,11 +113,11 @@ void main() {
     expect(profiles.requests, 1);
     await show("Garten", active: false);
     expect(profiles.requests, 1);
-    await show("Garten", manual: true);
-    expect(profiles.requests, 1);
+    await show("Garten");
+    expect(profiles.requests, 2);
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-    expect(profiles.requests, 2);
+    expect(profiles.requests, 3);
   });
 
   test("Built-in Collins CSS is scoped to dictionary pages", () {
@@ -130,7 +140,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpWidget(app(MemoryLibraryStore()));
-    await tester.tap(find.text("设置").first);
+    await tester.tap(find.byKey(const ValueKey("nav_3")));
     await tester.pumpAndSettle();
     expect(
       Theme.of(tester.element(find.byKey(const ValueKey("openAbout"))))
@@ -178,12 +188,12 @@ void main() {
     screen(tester, 360, 800);
     final store = MemoryLibraryStore(addBuiltIns(Library.empty).library);
     await tester.pumpWidget(app(store));
-    await tester.tap(find.text("预设").first);
+    await tester.tap(find.byKey(const ValueKey("nav_2")));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip("复制预设").first);
     await tester.pumpAndSettle();
     expect(store.library.presets.last.name, "德语查词 副本");
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(find.byType(AppSwitch).first);
     await tester.pumpAndSettle();
     expect(store.library.presets.first.enabled, isFalse);
     await tester.tap(find.text("德语查句"));
@@ -191,9 +201,9 @@ void main() {
     expect(find.text("自动切换"), findsNothing);
     await tester.tap(find.text("移动端").last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey("presetSave")));
-    await tester.pumpAndSettle();
     expect(store.library.presets[1].rule.device, PresetDevice.mobile);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     final handles = find.byIcon(Icons.drag_handle);
     final start = tester.getCenter(handles.first);
     final destination = tester.getCenter(handles.at(2));
@@ -208,16 +218,16 @@ void main() {
     expect(store.library.presets.first.name, "德语查句");
   });
 
-  testWidgets("phone: bottom bar with four labelled pages", (tester) async {
+  testWidgets("phone: bottom bar with four icon pages", (tester) async {
     screen(tester, 400, 800);
     await tester.pumpWidget(app(MemoryLibraryStore()));
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(BookLogo), findsOneWidget);
-    for (final label in ["查词", "词典", "预设", "设置"]) {
+    for (var i = 0; i < 4; i++) {
       expect(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.text(label),
+          matching: find.byKey(ValueKey("nav_$i")),
         ),
         findsOneWidget,
       );
@@ -247,10 +257,7 @@ void main() {
       expect(find.text("还原"), findsOneWidget);
       await lookup("Häusern");
       expect(effective(), "Haus");
-      expect(
-        find.byType(BookLogo),
-        width >= 720 ? findsOneWidget : findsNothing,
-      );
+      expect(find.byType(BookLogo), findsNothing);
       expect(find.byTooltip("词形还原 · Häusern → Haus"), findsOneWidget);
       final single = find.byKey(const ValueKey("presetNameOnly"));
       expect(single, findsOneWidget);
@@ -305,19 +312,26 @@ void main() {
     });
   }
 
-  testWidgets("desktop: rail on the left", (tester) async {
+  testWidgets("desktop: rail on the left aligned with search bar", (
+    tester,
+  ) async {
     screen(tester, 1280, 800);
     await tester.pumpWidget(app(MemoryLibraryStore()));
-    expect(find.byType(NavigationRail), findsOneWidget);
+    final rail = find.byKey(const ValueKey("desktopRail"));
+    expect(rail, findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(NavigationRail),
-        matching: find.byType(BookLogo),
-      ),
-      findsOneWidget,
+      find.descendant(of: rail, matching: find.byType(BookLogo)),
+      findsNothing,
     );
+    expect(find.byType(BookLogo), findsOneWidget);
     expect(find.text("DictBund"), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
+    final navRect = tester.getRect(find.byKey(const ValueKey("nav_0")));
+    final searchRect = tester.getRect(
+      find.byKey(const ValueKey("searchField")),
+    );
+    expect(navRect.top, searchRect.top);
+    expect(navRect.height, searchRect.height);
   });
 
   testWidgets("empty lookup page adds the built-ins in one tap", (
@@ -367,12 +381,11 @@ void main() {
   testWidgets("add sheet lists every kind with a description", (tester) async {
     screen(tester, 1280, 800);
     await tester.pumpWidget(app(MemoryLibraryStore()));
-    await tester.tap(find.text("词典").first);
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
     await tester.pumpAndSettle();
     await tester.tap(find.text("添加词典").last);
     await tester.pumpAndSettle();
     for (final key in [
-      "sheetAddBuiltIns",
       "sheetAddWeb",
       "sheetAddChat",
       "sheetAddApi",
@@ -380,61 +393,89 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey("sheetAddBuiltIns")), findsNothing);
     expect(find.byKey(const ValueKey("sheetImport")), findsNothing);
     expect(find.textContaining("Dictionariez"), findsNothing);
   });
 
-  testWidgets("add and edit a manual API dictionary without a URL field", (
+  testWidgets("add and edit an API dictionary with model and test button", (
     tester,
   ) async {
     screen(tester, 360, 800);
     final store = MemoryLibraryStore();
     await tester.pumpWidget(app(store));
-    await tester.tap(find.text("词典").first);
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
     await tester.pumpAndSettle();
     await tester.tap(find.text("添加词典").last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey("sheetAddApi")));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey("formUrl")), findsNothing);
+    expect(find.byKey(const ValueKey("apiFetchModelsBtn")), findsOneWidget);
+    expect(find.byKey(const ValueKey("apiDictTestBtn")), findsOneWidget);
+    expect(find.text("打开词条时自动发送"), findsNothing);
     await tester.enterText(find.byKey(const ValueKey("formName")), "My API");
+    await tester.enterText(
+      find.byKey(const ValueKey("apiDictModelField")),
+      "openai/gpt-4o-mini",
+    );
     await tester.enterText(
       find.byKey(const ValueKey("apiPrompt")),
       "Explain <word>",
     );
-    await tester.tap(find.byKey(const ValueKey("formSave")));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     final api = store.library.dictionaries.single.web!.api!;
-    expect(api.manual, isTrue);
+    expect(api.manual, isFalse);
+    expect(api.provider, AiService.openrouter.name);
+    expect(api.model, "openai/gpt-4o-mini");
     expect(api.promptFor("Haus"), "Explain Haus");
     await tester.tap(find.text("My API"));
     await tester.pumpAndSettle();
     expect(find.text("Explain <word>"), findsOneWidget);
   });
 
-  testWidgets("local form requires an MDX selection", (tester) async {
-    screen(tester, 360, 800);
-    final store = MemoryLibraryStore();
-    await tester.pumpWidget(app(store));
-    await tester.tap(find.text("词典").first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text("添加词典").last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey("sheetAddLocal")));
-    await tester.pumpAndSettle();
-    expect(find.text("选择 MDX 词典"), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey("formName")), "Local");
-    await tester.tap(find.byKey(const ValueKey("formSave")));
-    await tester.pumpAndSettle();
-    expect(store.library.dictionaries, isEmpty);
-    expect(find.textContaining("请选择一本 MDX"), findsOneWidget);
-  });
+  testWidgets(
+    "dictionaries page shows local refresh and folder manage icons on section header",
+    (tester) async {
+      screen(tester, 1000, 800);
+      final dir = Directory.systemTemp.createTempSync("dictbund-folder-ui-");
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final settingsStore = MemorySettingsStore(
+        AppSettings(localDictionaryFolders: [dir.path]),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            wordAnalyzerProvider.overrideWithValue(analyzer),
+            libraryStoreProvider.overrideWithValue(MemoryLibraryStore()),
+            initialLibraryProvider.overrideWithValue(Library.empty),
+            settingsStoreProvider.overrideWithValue(settingsStore),
+            initialSettingsProvider.overrideWithValue(settingsStore.settings),
+          ],
+          child: const DictBundApp(),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey("nav_1")));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey("localRefreshBtn")), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey("localFoldersManageBtn")),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey("localFoldersManageBtn")));
+      await tester.pumpAndSettle();
+      expect(find.text(dir.path), findsOneWidget);
+    },
+  );
 
-  testWidgets("a new web dictionary is checked and saved", (tester) async {
+  testWidgets("a new web dictionary is checked and auto-saved", (tester) async {
     screen(tester, 1280, 800);
     final store = MemoryLibraryStore();
     await tester.pumpWidget(app(store));
-    await tester.tap(find.text("词典").first);
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
     await tester.pumpAndSettle();
     await tester.tap(find.text("添加词典").last);
     await tester.pumpAndSettle();
@@ -453,16 +494,58 @@ void main() {
       find.byKey(const ValueKey("formUrl")),
       "https://www.dwds.de/wb/",
     );
-    await tester.tap(find.byKey(const ValueKey("formSave")));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.text("网址里要有 <word>"), findsOneWidget);
+    expect(store.library.dictionaries, isEmpty);
     await tester.enterText(
       find.byKey(const ValueKey("formUrl")),
       "https://www.dwds.de/wb/<word>",
     );
-    await tester.tap(find.byKey(const ValueKey("formSave")));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(store.library.dictionaries.single.name, "DWDS");
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     expect(find.text("dwds.de"), findsOneWidget);
+  });
+
+  testWidgets("API settings auto-save and show inline connection test status", (
+    tester,
+  ) async {
+    screen(tester, 800, 800);
+    final profiles = _MemoryProfiles();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryStoreProvider.overrideWithValue(MemoryLibraryStore()),
+          settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+          aiProfilesProvider.overrideWithValue(profiles),
+        ],
+        child: const DictBundApp(),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("AI 服务设置"));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("apiTestBtn")), findsOneWidget);
+    expect(find.byKey(const ValueKey("apiModelField")), findsNothing);
+    expect(find.text("设为默认服务"), findsNothing);
+    // Incomplete config shows gentle inline error when testing.
+    await tester.tap(find.byKey(const ValueKey("apiTestBtn")));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("apiTestResult")), findsOneWidget);
+    // Enter valid key -> clears old result and auto-saves under OpenRouter.
+    await tester.enterText(
+      find.byKey(const ValueKey("apiKeyField")),
+      "sk-test-123",
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("apiTestResult")), findsNothing);
+    final saved = await profiles.read(AiService.openrouter);
+    expect(saved?.endpoint, AiService.openrouter.endpoint);
+    expect(saved?.key, "sk-test-123");
   });
 }

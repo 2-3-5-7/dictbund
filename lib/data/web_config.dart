@@ -37,7 +37,7 @@ class WebDictionaryChat {
   /// textarea. Detected on the page as well, so this is only a hint.
   final bool richEditor;
 
-  /// Send without waiting for a press. One send per lookup.
+  /// Retained for import/export compatibility; AI chat pages always auto-send.
   final bool autoSend;
 
   const WebDictionaryChat({
@@ -47,7 +47,7 @@ class WebDictionaryChat {
     this.promptWithContext = "",
     this.translationPrompt = "",
     this.richEditor = false,
-    this.autoSend = false,
+    this.autoSend = true,
   });
 
   factory WebDictionaryChat.fromJson(Map<String, dynamic> json) {
@@ -58,7 +58,7 @@ class WebDictionaryChat {
       promptWithContext: _readPrompt(json["promptWithContext"] as String?),
       translationPrompt: _readPrompt(json["translationPrompt"] as String?),
       richEditor: json["richEditor"] as bool? ?? false,
-      autoSend: json["autoSend"] as bool? ?? false,
+      autoSend: json["autoSend"] as bool? ?? true,
     );
   }
 

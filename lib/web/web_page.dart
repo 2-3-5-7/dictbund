@@ -1,7 +1,6 @@
 // One web dictionary's page for a word: the site itself, with its own CSS
 // added and ads blocked. An AI chat page is opened fresh for each lookup,
-// the question is typed into its input box, and it is sent once, either
-// by itself or when Send is pressed.
+// the question is typed into its input box, and sent automatically once.
 //
 // Only one page load per lookup the user starts, in the user's own web
 // view and profile.
@@ -17,6 +16,7 @@ import "package:dictbund/ui/strings.dart";
 import "package:dictbund/web/ad_hosts.dart";
 import "package:dictbund/web/chat_script.dart";
 import "package:dictbund/web/css_preview.dart";
+import "package:dictbund/web/css_tools.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
@@ -53,6 +53,11 @@ const webDictionaryAdSelectors = [
   "iframe[src*='amazon-adsystem.com']",
 ];
 
+/// Zero-specificity stylesheet for ad slots so any dictionary CSS rule
+/// (including overrides with `!important`) always wins the cascade.
+String webDictionaryAdBlockCss() =>
+    ":where(${webDictionaryAdSelectors.join(",")}) { display: none !important; }";
+
 List<ContentBlocker> _adContentBlockers() => [
   for (final host in webDictionaryAdHosts)
     ContentBlocker(
@@ -63,31 +68,6 @@ List<ContentBlocker> _adContentBlockers() => [
     ),
 ];
 
-/// Script that removes ad elements the style sheet cannot hide well
-/// (iframes that keep their space, nodes added later).
-String webDictionaryAdRemovalScript() {
-  final selector = jsonEncode(webDictionaryAdSelectors.join(","));
-  return """
-(function() {
-  var selector = $selector;
-  function clean() {
-    var nodes = document.querySelectorAll(selector);
-    for (var i = 0; i < nodes.length; i++) nodes[i].remove();
-  }
-  var pending = false;
-  function schedule() {
-    if (pending) return;
-    pending = true;
-    setTimeout(function() { pending = false; clean(); }, 300);
-  }
-  clean();
-  if (document.body) {
-    new MutationObserver(schedule).observe(document.body, {childList: true, subtree: true});
-  }
-})();
-""";
-}
-
 /// The empty answer that stands in for a blocked ad request on Windows,
 /// where WebView2 has no content blockers.
 WebResourceResponse blockedResponse() => WebResourceResponse(
@@ -97,18 +77,37 @@ WebResourceResponse blockedResponse() => WebResourceResponse(
   reasonPhrase: "No Content",
 );
 
+const defaultWindowsRemoteDebugPort = 9222;
+
+int? _windowsRemoteDebugPort;
+
+/// Active Windows WebView2 CDP remote debugging port, or `null` when off.
+int? get windowsRemoteDebugPort => _windowsRemoteDebugPort;
+
+/// Configures the Windows WebView2 CDP remote debugging port before the first
+/// WebView is created. Listens on localhost only (`127.0.0.1`).
+void configureWindowsRemoteDebugPort(int? port) {
+  _windowsRemoteDebugPort = (port != null && port > 0 && port <= 65535)
+      ? port
+      : null;
+}
+
 Future<WebViewEnvironment>? _windowsEnvironment;
 
 /// The one WebView2 environment of the app, so every web dictionary
 /// shares cookies and sign-ins in one profile folder.
 Future<WebViewEnvironment> sharedWindowsEnvironment() =>
-    _windowsEnvironment ??= getApplicationSupportDirectory().then(
-      (dir) => WebViewEnvironment.create(
+    _windowsEnvironment ??= getApplicationSupportDirectory().then((dir) {
+      final port = _windowsRemoteDebugPort;
+      return WebViewEnvironment.create(
         settings: WebViewEnvironmentSettings(
           userDataFolder: p.join(dir.path, "webview2"),
+          additionalBrowserArguments: port == null
+              ? null
+              : "--remote-debugging-port=$port --remote-allow-origins=*",
         ),
-      ),
-    );
+      );
+    });
 
 /// Whether this platform can show web pages inside the app.
 bool get canShowWebPages =>
@@ -117,6 +116,9 @@ bool get canShowWebPages =>
 /// What an AI chat page is doing with the current lookup.
 enum ChatStatus { filling, filled, noInput, fillFailed, sending, sent }
 
+/// Loading status reported by a [WebDictionaryPage].
+enum WebLoadState { loading, ready, error }
+
 class WebDictionaryPage extends StatefulWidget {
   final String word;
   final DictionaryEntry dictionary;
@@ -124,11 +126,15 @@ class WebDictionaryPage extends StatefulWidget {
   /// Only the user-opened Windows CSS workbench supplies this controller.
   final CssPreview? preview;
 
+  /// Optional callback notified as the page starts, finishes, or fails to load.
+  final ValueChanged<WebLoadState>? onLoadStateChanged;
+
   const WebDictionaryPage({
     super.key,
     required this.word,
     required this.dictionary,
     this.preview,
+    this.onLoadStateChanged,
   });
 
   @override
@@ -250,33 +256,32 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
       return;
     }
     setState(() => _chatStatus = status);
-    final chat = _config.chat;
-    if (status == ChatStatus.filled && chat != null && chat.autoSend) {
+    if (status == ChatStatus.filled) {
       unawaited(_send());
     }
   }
 
-  UnmodifiableListView<UserScript> _userScripts() => UnmodifiableListView([
-    if (_config.css.trim().isNotEmpty)
-      UserScript(
-        source: webDictionaryStyleScript(_config.css, id: "dictbund-css"),
-        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-      ),
-    if (_config.adBlock) ...[
-      UserScript(
-        source: webDictionaryStyleScript(
-          "${webDictionaryAdSelectors.join(",")} "
-          "{display: none !important;}",
-          id: "dictbund-adblock",
+  UnmodifiableListView<UserScript> _userScripts() {
+    final compactCss = widget.preview != null
+        ? widget.preview!.activeCss
+        : minifyCss(_config.css);
+    return UnmodifiableListView([
+      if (_config.adBlock)
+        UserScript(
+          source: webDictionaryStyleScript(
+            webDictionaryAdBlockCss(),
+            id: "dictbund-adblock",
+            beforeId: "dictbund-css",
+          ),
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
         ),
-        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-      ),
-      UserScript(
-        source: webDictionaryAdRemovalScript(),
-        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
-      ),
-    ],
-  ]);
+      if (compactCss.isNotEmpty)
+        UserScript(
+          source: webDictionaryStyleScript(compactCss, id: "dictbund-css"),
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+    ]);
+  }
 
   Widget _webView(WebViewEnvironment? environment) {
     final url = _config.urlFor(widget.word);
@@ -327,15 +332,25 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
           );
         }
       },
-      onLoadStart: (controller, url) => widget.preview?.loading(),
+      onLoadStart: (controller, url) {
+        widget.preview?.loading();
+        widget.onLoadStateChanged?.call(WebLoadState.loading);
+      },
+      onReceivedError: (controller, request, error) {
+        if (request.isForMainFrame == true) {
+          widget.onLoadStateChanged?.call(WebLoadState.error);
+        }
+      },
       onLoadStop: (controller, url) async {
+        widget.onLoadStateChanged?.call(WebLoadState.ready);
         if (widget.preview case final preview?) {
           await preview.loaded();
           return;
         }
-        if (_config.css.trim().isNotEmpty) {
+        final compactCss = minifyCss(_config.css);
+        if (compactCss.isNotEmpty) {
           await controller.evaluateJavascript(
-            source: webDictionaryStyleScript(_config.css, id: "dictbund-css"),
+            source: webDictionaryStyleScript(compactCss, id: "dictbund-css"),
           );
         }
         if (mounted && _config.isChat) await _fill(controller);
@@ -343,21 +358,12 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
     );
   }
 
-  Widget _chatBar(BuildContext context) {
+  Widget _chatBanner(BuildContext context) {
     final s = Strings.of(context);
     final theme = Theme.of(context);
-    final text = switch (_chatStatus) {
-      ChatStatus.filling => s.chatFilling,
-      ChatStatus.filled => s.chatFilled,
-      ChatStatus.noInput => s.chatNoInput,
-      ChatStatus.fillFailed => s.chatFillFailed,
-      ChatStatus.sending => s.chatSending,
-      ChatStatus.sent => s.chatSent,
-    };
-    final canSend =
-        _sendStartedFor != _chatToken &&
-        (_chatStatus == ChatStatus.filled ||
-            _chatStatus == ChatStatus.fillFailed);
+    final text = _chatStatus == ChatStatus.noInput
+        ? s.chatNoInput
+        : s.chatFillFailed;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 10, 6),
       child: Row(
@@ -372,12 +378,6 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
             ),
           ),
           TextButton(onPressed: _restartChat, child: Text(s.chatRestart)),
-          const SizedBox(width: 6),
-          FilledButton(
-            key: const ValueKey("chatSend"),
-            onPressed: canSend ? _send : null,
-            child: Text(s.chatSend),
-          ),
         ],
       ),
     );
@@ -398,10 +398,14 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
               return _webView(snapshot.data);
             },
           );
-    if (!_config.isChat) return page;
+    final showBanner =
+        _config.isChat &&
+        (_chatStatus == ChatStatus.noInput ||
+            _chatStatus == ChatStatus.fillFailed);
+    if (!showBanner) return page;
     return Column(
       children: [
-        _chatBar(context),
+        _chatBanner(context),
         const Divider(),
         Expanded(child: page),
       ],

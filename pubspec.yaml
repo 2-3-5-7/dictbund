@@ -19,6 +19,7 @@ dependencies:
   material_ui: ^1.1.0
   path: ^1.9.1
   path_provider: ^2.1.7
+  flutter_markdown_plus: ^1.1.0
 
 dev_dependencies:
   flutter_test:
@@ -29,6 +30,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/about.webp
+    - assets/easter_egg_book.jpg
+    - assets/easter_egg_smile.jpg
     - assets/icon.png
     - assets/languages.json.gz
     - assets/lemmas/

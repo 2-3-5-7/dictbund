@@ -22,9 +22,10 @@ class PresetsPage extends ConsumerWidget {
     final s = Strings.of(context);
     final palette = Palette.of(context);
     final library = ref.watch(libraryProvider);
+    final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
     return Scaffold(
-      appBar: AppBar(title: Text(s.presets)),
-      floatingActionButton: library.presets.isEmpty
+      appBar: wide ? null : AppBar(title: Text(s.presets)),
+      floatingActionButton: wide || library.presets.isEmpty
           ? null
           : FloatingActionButton.extended(
               heroTag: "newPreset",
@@ -50,37 +51,85 @@ class PresetsPage extends ConsumerWidget {
                 ),
               ],
             )
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-                  header: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                    child: Text(
-                      s.priorityHint,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: palette.inkSoft),
+          : ReorderableListView.builder(
+              buildDefaultDragHandles: false,
+              padding: EdgeInsets.fromLTRB(
+                wide ? 24 : 12,
+                wide ? 16 : 8,
+                wide ? 24 : 12,
+                wide ? 24 : 96,
+              ),
+              header: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.priorityHint,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: palette.inkSoft),
+                          ),
+                        ),
+                        if (wide) ...[
+                          const SizedBox(width: 12),
+                          FilledButton.icon(
+                            key: const ValueKey("newPreset"),
+                            onPressed: () => unawaited(_open(context)),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: Text(s.newPreset),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  itemCount: library.presets.length,
-                  onReorderItem: (from, to) => unawaited(
-                    ref
-                        .read(libraryProvider.notifier)
-                        .change((l) => l.movePreset(from, to)),
-                  ),
-                  itemBuilder: (context, i) {
-                    final preset = library.presets[i];
-                    return _PresetTile(
-                      key: ValueKey(preset.id),
-                      preset: preset,
-                      i: i,
-                      onEdit: () => unawaited(_open(context, preset)),
-                    );
-                  },
                 ),
               ),
+              itemCount: library.presets.length,
+              onReorderItem: (from, to) => unawaited(
+                ref
+                    .read(libraryProvider.notifier)
+                    .change((l) => l.movePreset(from, to)),
+              ),
+              proxyDecorator: (child, index, animation) {
+                final preset = library.presets[index];
+                return Material(
+                  color: Colors.transparent,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _PresetTile(
+                          preset: preset,
+                          i: index,
+                          dragging: true,
+                          onEdit: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              itemBuilder: (context, i) {
+                final preset = library.presets[i];
+                return Center(
+                  key: ValueKey(preset.id),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _PresetTile(
+                        preset: preset,
+                        i: i,
+                        onEdit: () => unawaited(_open(context, preset)),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
     );
   }
@@ -89,11 +138,12 @@ class PresetsPage extends ConsumerWidget {
 class _PresetTile extends ConsumerWidget {
   final Preset preset;
   final int i;
+  final bool dragging;
   final VoidCallback onEdit;
   const _PresetTile({
-    super.key,
     required this.preset,
     required this.i,
+    this.dragging = false,
     required this.onEdit,
   });
   @override
@@ -108,22 +158,32 @@ class _PresetTile extends ConsumerWidget {
       s.dictionaryCount(preset.dictionaryIds.length),
     ];
     return Card(
+      elevation: dragging ? 4 : 0,
+      shadowColor: palette.ink.withValues(alpha: 0.18),
+      shape: dragging
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: palette.inkSoft.withValues(alpha: 0.35)),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Row(
           children: [
-            ReorderableDragStartListener(
-              index: i,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 12,
-                ),
-                child: Column(
-                  children: [
-                    Text("${i + 1}"),
-                    const Icon(Icons.drag_handle, size: 19),
-                  ],
+            MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: ReorderableDragStartListener(
+                index: i,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 12,
+                  ),
+                  child: Icon(
+                    Icons.drag_handle,
+                    size: 20,
+                    color: palette.inkSoft,
+                  ),
                 ),
               ),
             ),
@@ -137,11 +197,8 @@ class _PresetTile extends ConsumerWidget {
                     children: [
                       Text(
                         preset.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w400,
-                            ),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(fontWeight: FontWeight.w400),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -165,7 +222,7 @@ class _PresetTile extends ConsumerWidget {
             ),
             Semantics(
               label: "${s.enabledPreset} ${preset.name}",
-              child: Switch(
+              child: AppSwitch(
                 value: preset.enabled,
                 onChanged: (value) => unawaited(
                   ref
@@ -193,6 +250,7 @@ class PresetForm extends ConsumerStatefulWidget {
 }
 
 class _PresetFormState extends ConsumerState<PresetForm> {
+  late final _libraryNotifier = ref.read(libraryProvider.notifier);
   late final _name = TextEditingController(text: widget.existing?.name);
   late String _language = widget.existing?.rule.language ?? "";
   late bool _enabled = widget.existing?.enabled ?? true;
@@ -202,11 +260,16 @@ class _PresetFormState extends ConsumerState<PresetForm> {
   /// Every dictionary: the chosen ones first, in the preset's order.
   late final List<String> _order;
   late final Set<String> _chosen = {...?widget.existing?.dictionaryIds};
+  String? _savedId;
+  bool _dirty = false;
+  bool _deleted = false;
+  Timer? _saveTimer;
   String? _nameError;
 
   @override
   void initState() {
     super.initState();
+    _savedId = widget.existing?.id;
     final all = ref.read(libraryProvider).dictionaries.map((d) => d.id);
     _order = [
       for (final id in widget.existing?.dictionaryIds ?? const <String>[])
@@ -214,22 +277,26 @@ class _PresetFormState extends ConsumerState<PresetForm> {
       for (final id in all)
         if (!_chosen.contains(id)) id,
     ];
+    _name.addListener(_onNameChanged);
   }
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    if (_dirty && !_deleted) {
+      _flushOnDispose();
+    }
+    _name.removeListener(_onNameChanged);
     _name.dispose();
-
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final s = Strings.of(context);
+  Preset? _buildPreset() {
     final name = _name.text.trim();
-    setState(() => _nameError = name.isEmpty ? s.nameMissing : null);
-    if (_nameError != null) return;
-    final preset = Preset(
-      id: widget.existing?.id ?? newId(),
+    if (name.isEmpty) return null;
+    final id = _savedId ?? newId();
+    return Preset(
+      id: id,
       name: name,
       dictionaryIds: [
         for (final id in _order)
@@ -238,22 +305,69 @@ class _PresetFormState extends ConsumerState<PresetForm> {
       enabled: _enabled,
       rule: PresetRule(device: _device, kind: _kind, language: _language),
     );
-    final notifier = ref.read(libraryProvider.notifier);
-    await notifier.change(
-      (l) => widget.existing == null
-          ? l.addPreset(preset)
-          : l.updatePreset(preset),
+  }
+
+  void _onNameChanged() {
+    _dirty = true;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) unawaited(_commitSave());
+    });
+  }
+
+  void _saveNow() {
+    _dirty = true;
+    _saveTimer?.cancel();
+    unawaited(_commitSave());
+  }
+
+  Future<void> _commitSave() async {
+    if (_deleted || !_dirty) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      if (mounted && _savedId != null) {
+        setState(() => _nameError = Strings.of(context).nameMissing);
+      }
+      return;
+    }
+    if (mounted && _nameError != null) {
+      setState(() => _nameError = null);
+    }
+    final isNew = _savedId == null;
+    final preset = _buildPreset();
+    if (preset == null) return;
+    _savedId = preset.id;
+    _dirty = false;
+    if (mounted && isNew) setState(() {});
+    await _libraryNotifier.change(
+      (l) => isNew ? l.addPreset(preset) : l.updatePreset(preset),
     );
-    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _flushOnDispose() {
+    final isNew = _savedId == null;
+    final preset = _buildPreset();
+    if (preset == null) return;
+    _savedId = preset.id;
+    _dirty = false;
+    unawaited(
+      _libraryNotifier.change(
+        (l) => isNew ? l.addPreset(preset) : l.updatePreset(preset),
+      ),
+    );
   }
 
   Future<void> _delete() async {
     final s = Strings.of(context);
-    final existing = widget.existing!;
+    final id = _savedId;
+    if (id == null) return;
+    final displayName = _name.text.trim().isNotEmpty
+        ? _name.text.trim()
+        : (widget.existing?.name ?? "");
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(s.deletePresetQuestion(existing.name)),
+        title: Text(s.deletePresetQuestion(displayName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(false),
@@ -267,9 +381,10 @@ class _PresetFormState extends ConsumerState<PresetForm> {
       ),
     );
     if (confirmed != true) return;
-    await ref
-        .read(libraryProvider.notifier)
-        .change((l) => l.removePreset(existing.id));
+    _deleted = true;
+    _dirty = false;
+    _saveTimer?.cancel();
+    await _libraryNotifier.change((l) => l.removePreset(id));
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -283,133 +398,192 @@ class _PresetFormState extends ConsumerState<PresetForm> {
       appBar: AppBar(
         title: Text(widget.existing == null ? s.newPreset : s.editPreset),
         actions: [
-          if (widget.existing != null)
-            TextButton(
-              onPressed: () => unawaited(_delete()),
-              child: Text(s.delete),
+          if (_savedId != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton(
+                onPressed: () => unawaited(_delete()),
+                child: Text(s.delete),
+              ),
             ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              key: const ValueKey("presetSave"),
-              onPressed: () => unawaited(_save()),
-              child: Text(s.save),
-            ),
-          ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                sliver: SliverList.list(
-                  children: [
-                    TextField(
-                      key: const ValueKey("presetName"),
-                      controller: _name,
-                      decoration: InputDecoration(
-                        labelText: s.name,
-                        errorText: _nameError,
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            sliver: SliverToBoxAdapter(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        key: const ValueKey("presetName"),
+                        controller: _name,
+                        decoration: InputDecoration(
+                          labelText: s.name,
+                          errorText: _nameError,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(s.enabledPreset),
-                      value: _enabled,
-                      onChanged: (v) => setState(() => _enabled = v),
-                    ),
-                    const SizedBox(height: 12),
-                    LanguagePicker(
-                      code: _language,
-                      onChanged: (v) => setState(() => _language = v),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(s.inputKind, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    SegmentedButton<PresetTextKind>(
-                      showSelectedIcon: false,
-                      segments: [
-                        for (final kind in PresetTextKind.values)
-                          ButtonSegment(
-                            value: kind,
-                            label: Text(kind.label(s)),
-                          ),
-                      ],
-                      selected: {_kind},
-                      onSelectionChanged: (v) =>
-                          setState(() => _kind = v.first),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(s.device, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    SegmentedButton<PresetDevice>(
-                      showSelectedIcon: false,
-                      segments: [
-                        for (final device in PresetDevice.values)
-                          ButtonSegment(
-                            value: device,
-                            label: Text(device.label(s)),
-                          ),
-                      ],
-                      selected: {_device},
-                      onSelectionChanged: (v) =>
-                          setState(() => _device = v.first),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      s.presetDictionaries,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.presetDictionariesHelp,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: palette.inkSoft,
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(s.enabledPreset),
+                        value: _enabled,
+                        onChanged: (v) {
+                          setState(() => _enabled = v);
+                          _saveNow();
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
+                      const SizedBox(height: 12),
+                      LanguagePicker(
+                        code: _language,
+                        onChanged: (v) {
+                          setState(() => _language = v);
+                          _saveNow();
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      Text(s.inputKind, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      SegmentedButton<PresetTextKind>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final kind in PresetTextKind.values)
+                            ButtonSegment(
+                              value: kind,
+                              label: Text(kind.label(s)),
+                            ),
+                        ],
+                        selected: {_kind},
+                        onSelectionChanged: (v) {
+                          setState(() => _kind = v.first);
+                          _saveNow();
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      Text(s.device, style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      SegmentedButton<PresetDevice>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final device in PresetDevice.values)
+                            ButtonSegment(
+                              value: device,
+                              label: Text(device.label(s)),
+                            ),
+                        ],
+                        selected: {_device},
+                        onSelectionChanged: (v) {
+                          setState(() => _device = v.first);
+                          _saveNow();
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        s.presetDictionaries,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        s.presetDictionariesHelp,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.inkSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-                sliver: SliverReorderableList(
-                  itemCount: _order.length,
-                  onReorderItem: (from, to) =>
-                      setState(() => _order.insert(to, _order.removeAt(from))),
-                  itemBuilder: (context, i) {
-                    final id = _order[i];
-                    final d = library.dictionary(id);
-                    return Material(
-                      key: ValueKey(id),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
+            sliver: SliverReorderableList(
+              itemCount: _order.length,
+              onReorderItem: (from, to) {
+                setState(() => _order.insert(to, _order.removeAt(from)));
+                _saveNow();
+              },
+              proxyDecorator: (child, index, animation) {
+                final id = _order[index];
+                final d = library.dictionary(id);
+                return Material(
+                  color: Colors.transparent,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Material(
+                        elevation: 3,
+                        shadowColor: palette.ink.withValues(alpha: 0.16),
+                        color: palette.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: palette.inkSoft.withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: CheckboxListTile(
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _chosen.contains(id),
+                          onChanged: null,
+                          title: d == null
+                              ? Text(id)
+                              : DictionaryTitle(name: d.name, label: d.label),
+                          subtitle: d == null || d.enabled
+                              ? null
+                              : Text(s.disabled),
+                          secondary: const Icon(Icons.drag_handle),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              itemBuilder: (context, i) {
+                final id = _order[i];
+                final d = library.dictionary(id);
+                return Center(
+                  key: ValueKey(id),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Material(
                       color: Colors.transparent,
                       child: CheckboxListTile(
                         controlAffinity: ListTileControlAffinity.leading,
                         value: _chosen.contains(id),
-                        onChanged: (on) => setState(
-                          () =>
-                              on == true ? _chosen.add(id) : _chosen.remove(id),
-                        ),
-                        title: Text(d?.name ?? id),
+                        onChanged: (on) {
+                          setState(
+                            () => on == true
+                                ? _chosen.add(id)
+                                : _chosen.remove(id),
+                          );
+                          _saveNow();
+                        },
+                        title: d == null
+                            ? Text(id)
+                            : DictionaryTitle(name: d.name, label: d.label),
                         subtitle: d == null || d.enabled
                             ? null
                             : Text(s.disabled),
-                        secondary: ReorderableDragStartListener(
-                          index: i,
-                          child: const Icon(Icons.drag_handle),
+                        secondary: MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: ReorderableDragStartListener(
+                            index: i,
+                            child: const Icon(Icons.drag_handle),
+                          ),
                         ),
                       ),
-                    );
-                  },
-                ),
-              ),
-            ],
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

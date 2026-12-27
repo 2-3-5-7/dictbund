@@ -6,21 +6,26 @@ import "dart:math" as math;
 
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/word_analyzer.dart";
+import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/api_result.dart";
 import "package:dictbund/ui/css_workbench.dart";
+import "package:dictbund/ui/history_page.dart";
 import "package:dictbund/ui/mdx_result.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/language_picker.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:dictbund/web/preload_window.dart";
 import "package:dictbund/web/web_page.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
 class LookupPage extends ConsumerStatefulWidget {
-  const LookupPage({super.key});
+  final ValueChanged<String>? onQueryChanged;
+  const LookupPage({super.key, this.onQueryChanged});
 
   @override
   ConsumerState<LookupPage> createState() => _LookupPageState();
@@ -29,12 +34,71 @@ class LookupPage extends ConsumerStatefulWidget {
 class _LookupPageState extends ConsumerState<LookupPage> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
+  StreamSubscription<ExternalLookupEvent>? _externalSub;
   LookupText _lookupText = LookupText.empty;
   bool _useBaseForm = true;
   String? _choice;
 
   @override
+  void initState() {
+    super.initState();
+    _externalSub = DesktopHotkeys.instance.events.listen(_handleExternalEvent);
+    final pending = DesktopHotkeys.instance.takePending();
+    if (pending != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleExternalEvent(pending);
+      });
+    }
+  }
+
+  void _handleExternalEvent(ExternalLookupEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case SummonLookupEvent(:final inForeground):
+        final onLookupTab = ref.read(pageIndexProvider) == 0;
+        final hasOverlay = Navigator.of(context, rootNavigator: true).canPop();
+        if (inForeground && onLookupTab && !hasOverlay && _focus.hasFocus) {
+          unawaited(DesktopHotkeys.instance.minimize());
+          return;
+        }
+        ref.read(pageIndexProvider.notifier).set(0);
+        Navigator.of(
+          context,
+          rootNavigator: true,
+        ).popUntil((route) => route.isFirst);
+        unawaited(DesktopHotkeys.instance.focusView());
+        if (_focus.hasFocus) {
+          _focus.unfocus();
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(DesktopHotkeys.instance.focusView());
+          _focus.requestFocus();
+          _controller.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _controller.text.length,
+          );
+          unawaited(
+            SystemChannels.textInput.invokeMethod<void>("TextInput.show"),
+          );
+        });
+      case LookupTextEvent(:final text):
+        final trimmed = text.trim();
+        if (trimmed.isEmpty) return;
+        ref.read(pageIndexProvider.notifier).set(0);
+        Navigator.of(
+          context,
+          rootNavigator: true,
+        ).popUntil((route) => route.isFirst);
+        _controller.text = trimmed;
+        _controller.selection = TextSelection.collapsed(offset: trimmed.length);
+        _lookup(trimmed);
+    }
+  }
+
+  @override
   void dispose() {
+    unawaited(_externalSub?.cancel());
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -43,11 +107,44 @@ class _LookupPageState extends ConsumerState<LookupPage> {
   void _lookup(String text) {
     final query = text.trim();
     if (query.isEmpty) return;
+    widget.onQueryChanged?.call(query);
     final analysis = ref.read(wordAnalyzerProvider).analyze(query);
     setState(() {
       _lookupText = analysis;
       _choice = null;
     });
+    final device = switch (Theme.of(context).platform) {
+      TargetPlatform.android ||
+      TargetPlatform.iOS ||
+      TargetPlatform.fuchsia => PresetDevice.mobile,
+      _ => PresetDevice.desktop,
+    };
+    final kind = PresetTextKind.forText(query);
+    final matches = ref
+        .read(libraryProvider)
+        .matchingPresets(kind, analysis.languages, device);
+    final language =
+        matches.isNotEmpty && matches.first.rule.language.isNotEmpty
+        ? matches.first.rule.language
+        : (analysis.languages.isNotEmpty ? analysis.languages.first : "");
+    final canonical = _useBaseForm ? analysis.baseFor(language) : query;
+    unawaited(
+      ref
+          .read(historyProvider.notifier)
+          .record(
+            original: query,
+            canonical: canonical,
+            language: language,
+            kind: kind,
+          ),
+    );
+  }
+
+  Future<void> _openHistory() async {
+    final picked = await openHistoryPage(context);
+    if (!mounted || picked == null || picked.trim().isEmpty) return;
+    _controller.text = picked;
+    _lookup(picked);
   }
 
   @override
@@ -62,6 +159,10 @@ class _LookupPageState extends ConsumerState<LookupPage> {
       TargetPlatform.fuchsia => PresetDevice.mobile,
       _ => PresetDevice.desktop,
     };
+    final settings = ref.watch(settingsProvider);
+    final webPreloadLimit = settings.effectiveWebPreloadLimit(
+      mobile: device == PresetDevice.mobile,
+    );
     final kind = PresetTextKind.forText(query);
     final matches = query.isEmpty
         ? <Preset>[]
@@ -85,9 +186,9 @@ class _LookupPageState extends ConsumerState<LookupPage> {
       kind.label(s),
       device.label(s),
     ].join(" · ");
-    final logo = MediaQuery.sizeOf(context).width < wideLayoutWidth
-        ? const BookLogo()
-        : null;
+    final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
+    final logo = BookLogo(size: wide ? 176 : 136);
+    final history = ref.watch(historyProvider);
     final Widget body;
     if (library.dictionaries.isEmpty) {
       body = EmptyState(
@@ -110,10 +211,44 @@ class _LookupPageState extends ConsumerState<LookupPage> {
         ],
       );
     } else if (query.isEmpty) {
-      body = EmptyState(
-        title: s.lookupHintTitle,
-        message: s.lookupHintMessage,
-        ornament: logo,
+      final recent = history.byRecent().take(12).toList();
+      body = Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                logo,
+                if (recent.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const GoldRule(width: 120),
+                  const SizedBox(height: 20),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final entry in recent)
+                        ActionChip(
+                          label: Text(
+                            entry.count > 1
+                                ? "${entry.word} · ×${entry.count}"
+                                : entry.word,
+                          ),
+                          onPressed: () {
+                            _controller.text = entry.word;
+                            _lookup(entry.word);
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       );
     } else {
       final dictionaries = selected == null
@@ -134,6 +269,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           : ResultTabs(
               key: ValueKey(dictionaries.map((d) => d.id).join(",")),
               query: _useBaseForm ? base : query,
+              webPreloadLimit: webPreloadLimit,
               onLookup: (word) {
                 if (word.trim().isEmpty) return;
                 _controller.text = word;
@@ -150,25 +286,22 @@ class _LookupPageState extends ConsumerState<LookupPage> {
             child: Row(
               children: [
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, bounds) => TextField(
+                  child: SizedBox(
+                    height: 46,
+                    child: TextField(
                       key: const ValueKey("searchField"),
                       controller: _controller,
                       focusNode: _focus,
+                      textAlignVertical: TextAlignVertical.center,
                       textInputAction: TextInputAction.search,
                       onSubmitted: _lookup,
                       decoration: InputDecoration(
                         hintText: s.searchHint,
-                        // Drop only the decorative icon when typing space is tight.
-                        prefixIcon: bounds.maxWidth >= 220
-                            ? const Icon(Icons.search, size: 19)
-                            : null,
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 32,
-                        ),
                         isDense: true,
+                        contentPadding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
                         suffixIconConstraints: const BoxConstraints(
                           minHeight: 44,
+                          maxHeight: 44,
                         ),
                         suffixIcon: Padding(
                           padding: const EdgeInsets.only(right: 7),
@@ -179,7 +312,21 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                                 valueListenable: _controller,
                                 builder: (context, value, child) =>
                                     value.text.isEmpty
-                                    ? const SizedBox.shrink()
+                                    ? SizedBox(
+                                        width: 38,
+                                        height: 44,
+                                        child: IconButton(
+                                          key: const ValueKey("openHistory"),
+                                          tooltip: s.history,
+                                          icon: const Icon(
+                                            Icons.history,
+                                            size: 19,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          onPressed: () =>
+                                              unawaited(_openHistory()),
+                                        ),
+                                      )
                                     : child!,
                                 child: SizedBox(
                                   width: 38,
@@ -242,48 +389,34 @@ class _BaseFormButton extends StatelessWidget {
     final palette = Palette.of(context);
     final label = enabled ? s.lemmaOn : s.lemmaOff;
     final width = Localizations.localeOf(context).languageCode == "zh"
-        ? 60.0
-        : 72.0;
-    return Tooltip(
-      message: preview == null ? s.baseForm : "${s.baseForm} · $preview",
-      child: Semantics(
-        toggled: enabled,
-        child: TextButton(
-          key: const ValueKey("lemmaSwitch"),
-          style: TextButton.styleFrom(
-            foregroundColor: enabled
-                ? Color.lerp(palette.accent, palette.ink, 0.32)
-                : palette.inkSoft,
-            backgroundColor: enabled ? palette.accentSoft : Colors.transparent,
-            side: enabled ? BorderSide.none : BorderSide(color: palette.line),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            fixedSize: Size(width, 30),
-            minimumSize: Size.zero,
-            visualDensity: VisualDensity.standard,
-            tapTargetSize: MaterialTapTargetSize.padded,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
-            ),
-            textStyle: Theme.of(context).textTheme.labelMedium
-                ?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-          onPressed: () => onChanged(!enabled),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (enabled) ...[
-                  const Icon(Icons.check, size: 15),
-                  const SizedBox(width: 3),
-                ],
-                Text(label, maxLines: 1),
-              ],
-            ),
-          ),
+        ? 52.0
+        : 64.0;
+    final button = Semantics(
+      toggled: enabled,
+      child: TextButton(
+        key: const ValueKey("lemmaSwitch"),
+        style: TextButton.styleFrom(
+          foregroundColor: enabled ? palette.ink : palette.inkSoft,
+          backgroundColor: enabled ? palette.raised : palette.paper,
+          side: BorderSide(color: palette.line),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          fixedSize: Size(width, 30),
+          minimumSize: Size.zero,
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+          textStyle: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(fontSize: 12, fontWeight: FontWeight.w400),
+        ),
+        onPressed: () => onChanged(!enabled),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, maxLines: 1),
         ),
       ),
     );
+    if (preview == null) return button;
+    return Tooltip(message: "${s.baseForm} · $preview", child: button);
   }
 }
 
@@ -306,7 +439,7 @@ class PresetPicker extends StatelessWidget {
     final s = Strings.of(context);
     final palette = Palette.of(context);
     final style = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(fontSize: 15, fontWeight: FontWeight.w400);
+        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w400);
     final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.30, 134.0);
     final label = Text(
       current.name,
@@ -362,11 +495,15 @@ class PresetPicker extends StatelessWidget {
   }
 }
 
-/// One tab for each dictionary. A tab's page is built the first time the
-/// tab is opened and then kept, so switching back does not load it again.
+/// One tab for each dictionary. Web dictionaries and AI web dictionaries share
+/// a sliding WebView preload window around the current tab (with a short
+/// stagger so UI stays smooth) and distant WebView tabs beyond
+/// [webPreloadLimit] are released. AI API and local MDX tabs stay outside the
+/// WebView quota.
 class ResultTabs extends ConsumerStatefulWidget {
   final String query;
   final List<DictionaryEntry> dictionaries;
+  final int webPreloadLimit;
 
   final ValueChanged<String> onLookup;
   const ResultTabs({
@@ -374,6 +511,7 @@ class ResultTabs extends ConsumerStatefulWidget {
     required this.query,
     required this.onLookup,
     required this.dictionaries,
+    this.webPreloadLimit = defaultDesktopWebPreloadLimit,
   });
 
   @override
@@ -382,11 +520,103 @@ class ResultTabs extends ConsumerStatefulWidget {
 
 class _ResultTabsState extends ConsumerState<ResultTabs>
     with SingleTickerProviderStateMixin {
+  static const _staggerInterval = Duration(milliseconds: 100);
+
   late final TabController _tabs = TabController(
     length: widget.dictionaries.length,
     vsync: this,
   )..addListener(_onTab);
-  final _opened = <int>{0};
+  final _mounted = <int>{};
+  final _webStates = <int, WebLoadState>{};
+  List<int> _pendingPreload = const [];
+  Timer? _preloadTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncWindow(resetQuery: false);
+  }
+
+  @override
+  void didUpdateWidget(ResultTabs old) {
+    super.didUpdateWidget(old);
+    if (old.query != widget.query) {
+      _syncWindow(resetQuery: true);
+    } else if (old.webPreloadLimit != widget.webPreloadLimit) {
+      _syncWindow(resetQuery: false);
+    }
+  }
+
+  void _syncWindow({required bool resetQuery}) {
+    final current = _tabs.index;
+    final kinds = [for (final d in widget.dictionaries) d.kind];
+    final targetWeb = computeWebPreloadWindow(
+      kinds: kinds,
+      currentIndex: current,
+      limit: widget.webPreloadLimit,
+    );
+    final targetWebSet = targetWeb.toSet();
+
+    // Evict WebView-backed dictionaries (web & AI web) outside the active window.
+    _mounted.removeWhere(
+      (i) =>
+          isWebViewKind(widget.dictionaries[i].kind) &&
+          !targetWebSet.contains(i),
+    );
+    _webStates.removeWhere((i, _) => !_mounted.contains(i));
+
+    // When a new word is looked up, every still-mounted WebView tab will reload.
+    if (resetQuery) {
+      for (final i in _mounted) {
+        if (isWebViewKind(widget.dictionaries[i].kind)) {
+          _webStates[i] = WebLoadState.loading;
+        }
+      }
+    }
+
+    // Current tab always mounts immediately (0ms).
+    if (_mounted.add(current) &&
+        isWebViewKind(widget.dictionaries[current].kind)) {
+      _webStates[current] = WebLoadState.loading;
+    }
+
+    // Queue remaining WebView tabs in priority order with light staggering.
+    _pendingPreload = [
+      for (final i in targetWeb)
+        if (!_mounted.contains(i)) i,
+    ];
+    _preloadTimer?.cancel();
+    _preloadTimer = null;
+    if (_pendingPreload.isNotEmpty) {
+      _preloadTimer = Timer.periodic(_staggerInterval, (_) => _mountNext());
+    }
+  }
+
+  void _mountNext() {
+    if (!mounted || _pendingPreload.isEmpty) {
+      _preloadTimer?.cancel();
+      _preloadTimer = null;
+      return;
+    }
+    final next = _pendingPreload.removeAt(0);
+    setState(() {
+      _mounted.add(next);
+      if (isWebViewKind(widget.dictionaries[next].kind)) {
+        _webStates[next] = WebLoadState.loading;
+      }
+    });
+    if (_pendingPreload.isEmpty) {
+      _preloadTimer?.cancel();
+      _preloadTimer = null;
+    }
+  }
+
+  void _onWebLoadState(int index, WebLoadState state) {
+    if (!mounted || !_mounted.contains(index) || _webStates[index] == state) {
+      return;
+    }
+    setState(() => _webStates[index] = state);
+  }
 
   Future<void> _editCss(DictionaryEntry dictionary) async {
     final css = await openCssWorkbench(context, dictionary, word: widget.query);
@@ -410,30 +640,54 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
     );
   }
 
-  double _fitWidth(BuildContext context, TextStyle style) {
+  Set<String> _duplicateNames() {
+    final counts = <String, int>{};
+    for (final d in widget.dictionaries) {
+      counts[d.name] = (counts[d.name] ?? 0) + 1;
+    }
+    return {
+      for (final entry in counts.entries)
+        if (entry.value > 1) entry.key,
+    };
+  }
+
+  double _fitWidth(
+    BuildContext context,
+    TextStyle style,
+    Set<String> duplicateNames,
+  ) {
     final painter = TextPainter(
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     );
+    final labelStyle = style.copyWith(fontSize: 12);
     double width = 0;
     for (final dictionary in widget.dictionaries) {
       painter.text = TextSpan(text: dictionary.name, style: style);
       painter.layout();
-      width = math.max(width, painter.width);
+      var itemWidth = painter.width;
+      if (dictionary.label.isNotEmpty &&
+          duplicateNames.contains(dictionary.name)) {
+        painter.text = TextSpan(text: dictionary.label, style: labelStyle);
+        painter.layout();
+        itemWidth += 6 + painter.width;
+      }
+      width = math.max(width, itemWidth);
     }
     painter.dispose();
-    // List padding, tile insets and rounding.
-    return width.ceilToDouble() + 34;
+    // List padding, tile insets, optional load-status dot and rounding.
+    return width.ceilToDouble() + 44;
   }
 
   void _onTab() {
     setState(() {
-      _opened.add(_tabs.index);
+      _syncWindow(resetQuery: false);
     });
   }
 
   @override
   void dispose() {
+    _preloadTimer?.cancel();
     _tabs.dispose();
     super.dispose();
   }
@@ -446,14 +700,36 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
       sizing: StackFit.expand,
       children: [
         for (final (i, d) in widget.dictionaries.indexed)
-          _opened.contains(i)
+          _mounted.contains(i)
               ? KeyedSubtree(
                   key: ValueKey(d.id),
-                  child: _result(context, d, visible && _tabs.index == i),
+                  child: _result(context, i, d, visible && _tabs.index == i),
                 )
               : const SizedBox.shrink(),
       ],
     );
+    final duplicateNames = _duplicateNames();
+    final palette = Palette.of(context);
+    final apiCache = ref.watch(apiCacheProvider);
+    bool hasApiCache(DictionaryEntry d) {
+      final api = d.web?.api;
+      if (api == null) return false;
+      return apiCache.hasCandidate(
+        prompt: api.promptFor(widget.query),
+        provider: api.provider,
+        model: api.model,
+      );
+    }
+
+    bool isLoadedOrInstant(int i, DictionaryEntry d) {
+      if (i == _tabs.index) return true;
+      return switch (d.kind) {
+        DictionaryKind.local => true,
+        DictionaryKind.api => hasApiCache(d),
+        DictionaryKind.web || DictionaryKind.chat => _mounted.contains(i),
+      };
+    }
+
     if (MediaQuery.sizeOf(context).width >= wideLayoutWidth) {
       final style = Theme.of(context).textTheme.bodyMedium!
           .copyWith(fontSize: 14);
@@ -462,8 +738,9 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
       );
       final limit = math.min(260.0, MediaQuery.sizeOf(context).width * 0.28);
       double bound(double value) => value.clamp(128.0, limit).toDouble();
-      final width = bound(_dragWidth ?? saved ?? _fitWidth(context, style));
-      final chinese = Localizations.localeOf(context).languageCode == "zh";
+      final width = bound(
+        _dragWidth ?? saved ?? _fitWidth(context, style, duplicateNames),
+      );
       return Row(
         children: [
           SizedBox(
@@ -473,68 +750,95 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
               padding: const EdgeInsets.all(6),
               children: [
                 for (final (i, d) in widget.dictionaries.indexed)
-                  GestureDetector(
-                    onSecondaryTap:
-                        canPreviewCss && d.kind == DictionaryKind.web
-                        ? () => unawaited(_editCss(d))
-                        : null,
-                    child: ListTile(
-                      selected: i == _tabs.index,
-                      selectedTileColor: Palette.of(context).accentSoft,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ),
-                      minTileHeight: 40,
-                      title: Tooltip(
-                        message: canPreviewCss && d.kind == DictionaryKind.web
-                            ? "${d.name} · ${chinese ? '右键调试 CSS' : 'Right-click to preview CSS'}"
-                            : d.name,
-                        child: Text(
-                          d.name,
-                          style: style.copyWith(
-                            color: i == _tabs.index
-                                ? Palette.of(context).accent
-                                : Palette.of(context).ink,
+                  Builder(
+                    builder: (context) {
+                      final active = isLoadedOrInstant(i, d);
+                      final nameColor = active
+                          ? palette.ink
+                          : palette.inkSoft.withValues(alpha: 0.65);
+                      final labelColor = active
+                          ? palette.inkSoft
+                          : palette.inkSoft.withValues(alpha: 0.50);
+                      return GestureDetector(
+                        onSecondaryTap:
+                            canPreviewCss && d.kind == DictionaryKind.web
+                            ? () => unawaited(_editCss(d))
+                            : null,
+                        child: ListTile(
+                          selected: i == _tabs.index,
+                          selectedTileColor: palette.accentSoft.withValues(
+                            alpha: 0.72,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          contentPadding: const EdgeInsets.only(
+                            left: 6,
+                            right: 10,
+                          ),
+                          minTileHeight: 38,
+                          title: Row(
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 90),
+                                width: 3,
+                                height: 16,
+                                margin: const EdgeInsets.only(right: 7),
+                                decoration: BoxDecoration(
+                                  color: i == _tabs.index
+                                      ? palette.accent
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              Expanded(
+                                child: DictionaryTitle(
+                                  name: d.name,
+                                  label: duplicateNames.contains(d.name)
+                                      ? d.label
+                                      : "",
+                                  style: style.copyWith(color: nameColor),
+                                  labelColor: labelColor,
+                                  gap: 6,
+                                ),
+                              ),
+                              if (isWebViewKind(d.kind) &&
+                                  (_webStates[i] == WebLoadState.loading ||
+                                      _webStates[i] == WebLoadState.error)) ...[
+                                const SizedBox(width: 6),
+                                _WebStatusDot(state: _webStates[i]!),
+                              ],
+                            ],
+                          ),
+                          onTap: () => _tabs.index = i,
                         ),
-                      ),
-                      onTap: () => _tabs.animateTo(i),
-                    ),
+                      );
+                    },
                   ),
               ],
             ),
           ),
-          Tooltip(
-            message: chinese
-                ? "拖动调整宽度，双击自动适应"
-                : "Drag to resize, double-click to fit",
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeColumn,
-              child: GestureDetector(
-                key: const ValueKey("dictionaryDivider"),
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragUpdate: (details) => setState(() {
-                  _dragWidth = bound((_dragWidth ?? width) + details.delta.dx);
-                }),
-                onHorizontalDragEnd: (_) {
-                  if (_dragWidth != null) _saveWidth(_dragWidth);
-                },
-                onHorizontalDragCancel: () => setState(() => _dragWidth = null),
-                onDoubleTap: () => _saveWidth(null),
-                child: const SizedBox(
-                  width: 9,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      VerticalDivider(width: 1),
-                      Icon(Icons.drag_indicator, size: 12),
-                    ],
-                  ),
+          MouseRegion(
+            cursor: SystemMouseCursors.resizeColumn,
+            child: GestureDetector(
+              key: const ValueKey("dictionaryDivider"),
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragUpdate: (details) => setState(() {
+                _dragWidth = bound((_dragWidth ?? width) + details.delta.dx);
+              }),
+              onHorizontalDragEnd: (_) {
+                if (_dragWidth != null) _saveWidth(_dragWidth);
+              },
+              onHorizontalDragCancel: () => setState(() => _dragWidth = null),
+              onDoubleTap: () => _saveWidth(null),
+              child: const SizedBox(
+                width: 9,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    VerticalDivider(width: 1),
+                    Icon(Icons.drag_indicator, size: 12),
+                  ],
                 ),
               ),
             ),
@@ -549,7 +853,46 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         TabBar(
           controller: _tabs,
           isScrollable: true,
-          tabs: [for (final d in widget.dictionaries) Tab(text: d.name)],
+          tabs: [
+            for (final (i, d) in widget.dictionaries.indexed)
+              Builder(
+                builder: (context) {
+                  final active = isLoadedOrInstant(i, d);
+                  final nameColor = active
+                      ? palette.ink
+                      : palette.inkSoft.withValues(alpha: 0.65);
+                  final labelColor = active
+                      ? palette.inkSoft
+                      : palette.inkSoft.withValues(alpha: 0.50);
+                  return Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(d.name, style: TextStyle(color: nameColor)),
+                        if (d.label.isNotEmpty &&
+                            duplicateNames.contains(d.name)) ...[
+                          const SizedBox(width: 4),
+                          Text(
+                            d.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                              color: labelColor,
+                            ),
+                          ),
+                        ],
+                        if (isWebViewKind(d.kind) &&
+                            (_webStates[i] == WebLoadState.loading ||
+                                _webStates[i] == WebLoadState.error)) ...[
+                          const SizedBox(width: 5),
+                          _WebStatusDot(state: _webStates[i]!),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
         ),
         Expanded(child: pages),
       ],
@@ -558,16 +901,22 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
 
   Widget _result(
     BuildContext context,
+    int index,
     DictionaryEntry dictionary,
     bool active,
   ) {
     switch (dictionary.kind) {
       case DictionaryKind.web || DictionaryKind.chat:
-        return WebDictionaryPage(word: widget.query, dictionary: dictionary);
+        return WebDictionaryPage(
+          word: widget.query,
+          dictionary: dictionary,
+          onLoadStateChanged: (state) => _onWebLoadState(index, state),
+        );
       case DictionaryKind.api:
         return ApiResult(
           config: dictionary.web!.api!,
           word: widget.query,
+          dictionaryName: dictionary.name,
           active: active,
         );
       case DictionaryKind.local:
@@ -582,5 +931,37 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           onLookup: widget.onLookup,
         );
     }
+  }
+}
+
+/// Quiet dot shown only while a web dictionary is loading or failed.
+class _WebStatusDot extends StatelessWidget {
+  final WebLoadState state;
+  const _WebStatusDot({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final palette = Palette.of(context);
+    final (color, label) = switch (state) {
+      WebLoadState.loading => (
+        palette.inkSoft.withValues(alpha: 0.38),
+        s.webStatusLoading,
+      ),
+      WebLoadState.ready => (Colors.transparent, s.webStatusReady),
+      WebLoadState.error => (
+        Theme.of(context).colorScheme.error.withValues(alpha: 0.72),
+        s.webStatusError,
+      ),
+    };
+    return Tooltip(
+      message: label,
+      child: Container(
+        key: ValueKey("webStatus_${state.name}"),
+        width: 5,
+        height: 5,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
   }
 }

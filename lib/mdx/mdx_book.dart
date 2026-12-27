@@ -1,7 +1,9 @@
 import "dart:convert";
+import "dart:io";
 import "dart:typed_data";
 
 import "package:dictbund/data/library.dart";
+import "package:dictbund/mdx/mdx_cache.dart";
 import "package:dict_reader/dict_reader.dart";
 import "package:html/dom.dart";
 import "package:html/parser.dart" as html;
@@ -9,7 +11,9 @@ import "package:path/path.dart" as p;
 
 class MdxBook {
   final MdxFiles files;
-  MdxBook(this.files);
+  final MdxIndexCache cache;
+  MdxBook(this.files, {MdxIndexCache? cache})
+    : cache = cache ?? MdxIndexCache.shared;
   final _readers = <String, DictReader>{};
   Future<void> _tail = Future.value();
   bool _closed = false;
@@ -18,14 +22,12 @@ class MdxBook {
     if (_closed) throw StateError("Closed");
     final existing = _readers[path];
     if (existing != null) return existing;
-    final reader = DictReader(path);
-    try {
-      await reader.initDict();
-      return _readers[path] = reader;
-    } catch (_) {
+    final reader = await cache.openReader(path);
+    if (_closed) {
       await reader.close();
-      rethrow;
+      throw StateError("Closed");
     }
+    return _readers[path] = reader;
   }
 
   // Serialise reads: a reader shares its file cursor across records.
@@ -63,6 +65,16 @@ class MdxBook {
     for (final file in files.resources) {
       final data = await (await _open(file)).getResource(path);
       if (data != null) return data;
+    }
+    // Also allow companion CSS sitting directly beside the MDX file.
+    if (p.extension(path).toLowerCase() == ".css") {
+      final safeName = p.basename(path);
+      if (safeName.isNotEmpty) {
+        final sidecar = File(p.join(p.dirname(files.path), safeName));
+        if (await sidecar.exists()) {
+          return sidecar.readAsBytes();
+        }
+      }
     }
     return null;
   }

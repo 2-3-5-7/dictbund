@@ -1,18 +1,27 @@
 import "dart:async";
 import "dart:convert";
 
+import "package:dictbund/web/css_tools.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter_inappwebview/flutter_inappwebview.dart";
 
 /// Script that adds [css] as a style sheet, adding it again if the page
-/// replaces the document head.
-String webDictionaryStyleScript(String css, {required String id}) {
+/// replaces the document head. When [beforeId] is given and that style element
+/// exists in `<head>`, inserts before it so higher-priority user CSS always
+/// stays later in the cascade.
+String webDictionaryStyleScript(
+  String css, {
+  required String id,
+  String? beforeId,
+}) {
   final encoded = jsonEncode(css);
   final encodedId = jsonEncode(id);
+  final encodedBefore = beforeId == null ? "null" : jsonEncode(beforeId);
   return """
 (function() {
   var css = $encoded;
   var id = $encodedId;
+  var beforeId = $encodedBefore;
   // WebView2 can run this before even <html> exists.
   var previous = window[id];
   if (previous?.disconnect) previous.disconnect();
@@ -23,7 +32,14 @@ String webDictionaryStyleScript(String css, {required String id}) {
     var style = document.getElementById(id) || document.createElement('style');
     style.id = id;
     if (style.textContent !== css) style.textContent = css;
-    if (style.parentNode !== head) head.appendChild(style);
+    var anchor = beforeId ? document.getElementById(beforeId) : null;
+    if (anchor && anchor.parentNode === head) {
+      if (style.parentNode !== head || style.nextSibling !== anchor) {
+        head.insertBefore(style, anchor);
+      }
+    } else if (style.parentNode !== head) {
+      head.appendChild(style);
+    }
     observer.disconnect();
     observer.observe(document, {childList:true});
     observer.observe(document.documentElement, {childList:true});
@@ -36,52 +52,85 @@ String webDictionaryStyleScript(String css, {required String id}) {
 """;
 }
 
-typedef CssMatch = ({String css, int count});
+/// Script that counts how many elements in the live page match each selector.
+/// Returns a JSON-encoded list of ints (`-1` when the selector cannot be
+/// queried via `querySelectorAll`).
+String cssMatchCountScript(List<CssDebugRule> rules) {
+  final payload = [
+    for (final rule in rules)
+      {
+        "leaf": rule.isAtRuleLeaf,
+        "selector": rule.selector,
+        "scopes": [for (final at in rule.atRules) ?extractScopeRoot(at)],
+      },
+  ];
+  final encoded = jsonEncode(payload);
+  return """
+(function() {
+  var items = $encoded;
+  var counts = items.map(function(item) {
+    if (item.leaf) return -1;
+    try {
+      for (var i = 0; i < item.scopes.length; i++) {
+        if (!document.querySelector(item.scopes[i])) return 0;
+      }
+      return document.querySelectorAll(item.selector).length;
+    } catch (e) {
+      return -1;
+    }
+  });
+  return JSON.stringify(counts);
+})();
+""";
+}
 
 /// Draft CSS lives only in this page. Navigation always replays the latest
 /// draft, and edits only replace the style element, preserving scroll state.
 class CssPreview extends ChangeNotifier {
-  CssPreview(this._draft);
+  CssPreview(String initialCss) : _draft = initialCss {
+    _rules = parseCssRules(initialCss);
+  }
+
   String _draft;
+  List<CssDebugRule> _rules = const [];
+  Set<int> _disabledRuleIds = {};
+  Map<int, int> _matchCounts = const {};
   Timer? _timer;
   InAppWebViewController? _controller;
   bool _disposed = false;
   bool ready = false;
-  bool picking = false;
   bool enabled = true;
   bool failed = false;
-  List<CssMatch> matches = const [];
+  bool counting = false;
+
+  List<CssDebugRule> get rules => _rules;
+  Set<int> get disabledRuleIds => _disabledRuleIds;
+  Map<int, int> get matchCounts => _matchCounts;
+  int get disabledRuleCount => _disabledRuleIds.length;
+  int get enabledRuleCount => _rules.length - _disabledRuleIds.length;
+  bool get allRulesEnabled => _disabledRuleIds.isEmpty;
+  bool get allRulesDisabled =>
+      _rules.isNotEmpty && _disabledRuleIds.length == _rules.length;
+
+  bool isRuleEnabled(int id) => !_disabledRuleIds.contains(id);
+
+  /// The compact CSS currently applied to the preview page.
+  String get activeCss {
+    if (!enabled) return "";
+    if (_disabledRuleIds.isEmpty) return minifyCss(_draft);
+    return minifyCss(composeDebugCss(_rules, _disabledRuleIds));
+  }
 
   void attach(InAppWebViewController controller) {
     if (_disposed) return;
     _controller = controller;
-    controller.addJavaScriptHandler(
-      handlerName: "DictBundPicker",
-      callback: _picked,
-    );
-  }
-
-  void _picked(List<dynamic> args) {
-    if (_disposed || !picking || args.isEmpty || args.first is! List) return;
-    final rows = args.first as List;
-    matches = [
-      for (final row in rows.take(6))
-        if (row case {"css": final String css, "count": final int count}
-            when css.isNotEmpty &&
-                css.length <= 512 &&
-                count > 0 &&
-                !RegExp(r"[{};\r\n]").hasMatch(css))
-          (css: css, count: count),
-    ];
-    picking = false;
-    notifyListeners();
   }
 
   void loading() {
     if (_disposed) return;
     ready = false;
-    picking = false;
-    matches = const [];
+    counting = false;
+    _matchCounts = const {};
     _timer?.cancel();
     notifyListeners();
   }
@@ -91,12 +140,39 @@ class CssPreview extends ChangeNotifier {
     ready = true;
     notifyListeners();
     await _apply();
+    await refreshCounts();
   }
 
   void edit(String value) {
+    final prevDisabledKeys = <String, int>{};
+    for (final rule in _rules) {
+      if (_disabledRuleIds.contains(rule.id)) {
+        prevDisabledKeys[rule.stableKey] =
+            (prevDisabledKeys[rule.stableKey] ?? 0) + 1;
+      }
+    }
     _draft = value;
+    _rules = parseCssRules(value);
+    final nextDisabled = <int>{};
+    for (final rule in _rules) {
+      final remaining = prevDisabledKeys[rule.stableKey] ?? 0;
+      if (remaining > 0) {
+        nextDisabled.add(rule.id);
+        prevDisabledKeys[rule.stableKey] = remaining - 1;
+      }
+    }
+    _disabledRuleIds = nextDisabled;
+    _matchCounts = const {};
+    notifyListeners();
     _timer?.cancel();
-    _timer = Timer(const Duration(milliseconds: 160), _apply);
+    _timer = Timer(const Duration(milliseconds: 160), () {
+      unawaited(_applyAndCount());
+    });
+  }
+
+  Future<void> _applyAndCount() async {
+    await _apply();
+    await refreshCounts();
   }
 
   void toggle() {
@@ -105,9 +181,96 @@ class CssPreview extends ChangeNotifier {
     unawaited(_apply());
   }
 
-  Future<void> _apply() => _evaluate(
-    webDictionaryStyleScript(enabled ? _draft : "", id: "dictbund-css"),
-  );
+  void toggleRule(int id) {
+    final next = {..._disabledRuleIds};
+    if (!next.remove(id)) {
+      next.add(id);
+    } else if (!enabled) {
+      enabled = true;
+    }
+    _disabledRuleIds = next;
+    notifyListeners();
+    unawaited(_apply());
+  }
+
+  void setSectionEnabled(String? section, bool on) {
+    final next = {..._disabledRuleIds};
+    for (final rule in _rules) {
+      if (rule.section != section) continue;
+      if (on) {
+        next.remove(rule.id);
+      } else {
+        next.add(rule.id);
+      }
+    }
+    if (on && !enabled) enabled = true;
+    _disabledRuleIds = next;
+    notifyListeners();
+    unawaited(_apply());
+  }
+
+  void enableAllRules() {
+    _disabledRuleIds = {};
+    enabled = true;
+    notifyListeners();
+    unawaited(_apply());
+  }
+
+  void disableAllRules() {
+    _disabledRuleIds = {for (final r in _rules) r.id};
+    notifyListeners();
+    unawaited(_apply());
+  }
+
+  void invertRules() {
+    _disabledRuleIds = {
+      for (final r in _rules)
+        if (!_disabledRuleIds.contains(r.id)) r.id,
+    };
+    if (_disabledRuleIds.length < _rules.length) enabled = true;
+    notifyListeners();
+    unawaited(_apply());
+  }
+
+  Future<void> refreshCounts() async {
+    if (!ready || _disposed) return;
+    if (_rules.isEmpty) {
+      _matchCounts = const {};
+      notifyListeners();
+      return;
+    }
+    final snapshot = _rules;
+    counting = true;
+    notifyListeners();
+    try {
+      final raw = await _controller?.evaluateJavascript(
+        source: cssMatchCountScript(snapshot),
+      );
+      if (_disposed || !identical(snapshot, _rules)) return;
+      final parsed = switch (raw) {
+        String s => jsonDecode(s),
+        List l => l,
+        _ => null,
+      };
+      if (parsed is List && parsed.length == snapshot.length) {
+        _matchCounts = {
+          for (var i = 0; i < snapshot.length; i++)
+            if (parsed[i] is num) snapshot[i].id: (parsed[i] as num).toInt(),
+        };
+      }
+      if (failed) failed = false;
+    } catch (_) {
+      // Counting is best-effort and should not block CSS editing.
+    } finally {
+      if (!_disposed) {
+        counting = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _apply() =>
+      _evaluate(webDictionaryStyleScript(activeCss, id: "dictbund-css"));
 
   Future<void> _evaluate(String script) async {
     if (!ready || _disposed) return;
@@ -120,17 +283,8 @@ class CssPreview extends ChangeNotifier {
     } catch (_) {
       if (_disposed) return;
       failed = true;
-      picking = false;
       notifyListeners();
     }
-  }
-
-  Future<void> pick() async {
-    if (!ready) return;
-    picking = !picking;
-    matches = const [];
-    notifyListeners();
-    await _evaluate(picking ? startCssPicker : stopCssPicker);
   }
 
   Future<void> devTools() async {
@@ -152,55 +306,3 @@ class CssPreview extends ChangeNotifier {
     super.dispose();
   }
 }
-
-/// One shot, main document only. The page can suggest a selector but never
-/// writes to the editor, the clipboard or the user's saved dictionary.
-const stopCssPicker = "window.__dictbundStopPicker?.();";
-const startCssPicker = r"""
-(() => {
-  window.__dictbundStopPicker?.();
-  const outline = document.createElement('div');
-  outline.style.cssText = 'all:initial!important;position:fixed!important;pointer-events:none!important;z-index:2147483647!important;background:rgba(219,108,47,.14)!important;outline:2px solid #de652c!important;box-sizing:border-box!important;';
-  document.documentElement.appendChild(outline);
-  function hover(e) {
-    const r = e.target.getBoundingClientRect();
-    for (const prop of ['left','top','width','height'])
-      outline.style.setProperty(prop, r[prop]+'px', 'important');
-  }
-  function stop(){
-    outline.remove();
-    window.removeEventListener('pointermove',hover,true);
-    window.removeEventListener('click',select,true);
-    window.removeEventListener('keydown',key,true);
-    delete window.__dictbundStopPicker;
-  }
-  function key(e){
-    if(e.key==='Escape'){
-      stop();
-      window.flutter_inappwebview.callHandler('DictBundPicker',[]);
-    }
-  }
-  function describe(el){
-    const tag = CSS.escape(el.localName);
-    const cls = Array.from(el.classList).filter(c=>c.length<80).slice(0,3);
-    const css = el.id ? '#'+CSS.escape(el.id) : tag+cls.map(c=>'.'+CSS.escape(c)).join('');
-    const count = document.querySelectorAll(css).length;
-    return {css,count};
-  }
-  function select(e) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    stop();
-    const rows=[];
-    for(let el=e.target;el && el!==document.documentElement && rows.length<6;el=el.parentElement){
-      rows.push(describe(el));
-    }
-    window.flutter_inappwebview.callHandler('DictBundPicker',rows);
-  }
-  window.__dictbundStopPicker=stop;
-  window.addEventListener('pointermove',hover,true);
-  window.addEventListener('click',select,true);
-  window.addEventListener('keydown',key,true);
-  return true;
-})();
-""";

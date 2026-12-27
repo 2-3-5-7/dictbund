@@ -3,7 +3,12 @@
 
 import "dart:async";
 
+import "package:dictbund/api/ai_client.dart";
+import "package:dictbund/data/api_cache.dart";
+import "package:dictbund/data/api_cache_store.dart";
 import "package:dictbund/data/builtin.dart" as builtin;
+import "package:dictbund/data/history.dart";
+import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
@@ -21,6 +26,16 @@ final settingsStoreProvider = Provider<SettingsStore>(
 final initialSettingsProvider = Provider<AppSettings>(
   (ref) => const AppSettings(),
 );
+final historyStoreProvider = Provider<HistoryStore>(
+  (ref) => MemoryHistoryStore(),
+);
+final initialHistoryProvider = Provider<LookupHistory>(
+  (ref) => LookupHistory.empty,
+);
+final apiCacheStoreProvider = Provider<ApiCacheStore>(
+  (ref) => MemoryApiCacheStore(),
+);
+final initialApiCacheProvider = Provider<ApiCache>((ref) => ApiCache.empty);
 
 class LibraryNotifier extends Notifier<Library> {
   Future<void> _saving = Future.value();
@@ -65,6 +80,84 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
+);
+
+class HistoryNotifier extends Notifier<LookupHistory> {
+  Future<void> _saving = Future.value();
+
+  @override
+  LookupHistory build() => ref.read(initialHistoryProvider);
+
+  Future<void> change(LookupHistory Function(LookupHistory history) update) {
+    final next = update(state);
+    if (identical(next, state)) return _saving;
+    state = next;
+    final store = ref.read(historyStoreProvider);
+    return _saving = _saving.then((_) => store.save(next));
+  }
+
+  Future<void> record({
+    required String original,
+    required String canonical,
+    required String language,
+    required PresetTextKind kind,
+  }) => change(
+    (h) => h.record(
+      original: original,
+      canonical: canonical,
+      language: language,
+      kind: kind,
+    ),
+  );
+}
+
+final historyProvider = NotifierProvider<HistoryNotifier, LookupHistory>(
+  HistoryNotifier.new,
+);
+
+class ApiCacheNotifier extends Notifier<ApiCache> {
+  Future<void> _saving = Future.value();
+
+  @override
+  ApiCache build() => ref.read(initialApiCacheProvider);
+
+  Future<void> change(ApiCache Function(ApiCache cache) update) {
+    final next = update(state);
+    if (identical(next, state)) return _saving;
+    state = next;
+    final store = ref.read(apiCacheStoreProvider);
+    return _saving = _saving.then((_) => store.save(next));
+  }
+
+  Future<void> put({
+    required String query,
+    required String dictionaryName,
+    required String service,
+    required String model,
+    required String prompt,
+    String? response,
+    List<AiMessage>? messages,
+  }) {
+    final protected = ref.read(historyProvider).frequentWords();
+    return change(
+      (c) => c.put(
+        query: query,
+        dictionaryName: dictionaryName,
+        service: service,
+        model: model,
+        prompt: prompt,
+        response: response,
+        messages: messages,
+        protectedQueries: protected,
+      ),
+    );
+  }
+
+  Future<void> touch(String key) => change((c) => c.touch(key));
+}
+
+final apiCacheProvider = NotifierProvider<ApiCacheNotifier, ApiCache>(
+  ApiCacheNotifier.new,
 );
 
 final wordAnalyzerProvider = Provider<WordAnalyzer>(

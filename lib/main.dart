@@ -1,17 +1,40 @@
+import "dart:async";
+import "dart:io";
+
 import "package:dictbund/app.dart";
+import "package:dictbund/data/api_cache_store.dart";
+import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/data/settings.dart";
+import "package:dictbund/platform/android_bridge.dart";
+import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
+import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart" show rootBundle;
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path_provider/path_provider.dart";
 
-Future<void> main() async {
+int? _resolveRemoteDebugPort(List<String> args, AppSettings settings) {
+  if (kIsWeb || !Platform.isWindows) return null;
+  for (final arg in args) {
+    if (arg.startsWith("--remote-debugging-port=")) {
+      final port = int.tryParse(arg.split("=").last.trim());
+      if (port != null && port > 0 && port <= 65535) return port;
+    }
+  }
+  final envPort = int.tryParse(
+    Platform.environment["DICTBUND_DEBUG_PORT"]?.trim() ?? "",
+  );
+  if (envPort != null && envPort > 0 && envPort <= 65535) return envPort;
+  return settings.webRemoteDebug ? defaultWindowsRemoteDebugPort : null;
+}
+
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final data = await rootBundle.load("assets/languages.json.gz");
   final detector = await compute(
@@ -31,8 +54,19 @@ Future<void> main() async {
   final directory = await getApplicationSupportDirectory();
   final libraryStore = FileLibraryStore.inDirectory(directory);
   final settingsStore = FileSettingsStore.inDirectory(directory);
+  final historyStore = FileHistoryStore.inDirectory(directory);
+  final apiCacheStore = FileApiCacheStore.inDirectory(directory);
   final library = await libraryStore.load();
   final settings = await settingsStore.load();
+  configureWindowsRemoteDebugPort(_resolveRemoteDebugPort(args, settings));
+  final androidInit = await AndroidBridge.instance.initialize();
+  final startupLookup = androidInit.text.isNotEmpty
+      ? androidInit.text
+      : extractStartupLookupArg(args);
+  DesktopHotkeys.instance.initialize(initialLookup: startupLookup);
+  unawaited(DesktopHotkeys.instance.apply(settings));
+  final history = await historyStore.load();
+  final apiCache = await apiCacheStore.load();
   runApp(
     ProviderScope(
       overrides: [
@@ -41,8 +75,12 @@ Future<void> main() async {
         initialLibraryProvider.overrideWithValue(library),
         settingsStoreProvider.overrideWithValue(settingsStore),
         initialSettingsProvider.overrideWithValue(settings),
+        historyStoreProvider.overrideWithValue(historyStore),
+        initialHistoryProvider.overrideWithValue(history),
+        apiCacheStoreProvider.overrideWithValue(apiCacheStore),
+        initialApiCacheProvider.overrideWithValue(apiCache),
       ],
-      child: const DictBundApp(),
+      child: DictBundApp(popupMode: androidInit.popup),
     ),
   );
 }

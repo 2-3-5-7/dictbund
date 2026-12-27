@@ -33,25 +33,59 @@ class Strings {
   final String kindChatHint;
   final String kindApiHint;
   final String kindLocalHint;
+  final String addLocalFolder;
+  final String localFolderRefresh;
+  final String localFolderRemove;
+  final String Function(String folder) localFolderRemoveQuestion;
+  final String localFolderRemoveNote;
+  final String localFolderEmpty;
+  final String localFolderAlreadyAdded;
+  final String Function(int added, int updated, int removed, int total)
+  localFolderSynced;
+  final String Function(int total) localFolderUpToDate;
+  final String mdxCacheTitle;
+  final String Function(int count, String size) mdxCacheSummary;
+  final String mdxCacheClear;
+  final String mdxCacheClearQuestion;
+  final String mdxCacheCleared;
+  final String popupOpenFull;
+  final String storagePermissionTitle;
+  final String storagePermissionNote;
+  final String storagePermissionGrant;
   final String apiSettings;
   final String service;
-  final String defaultService;
-  final String setDefault;
+  final String serviceCustom;
   final String apiUrl;
   final String endpointHelp;
   final String apiModel;
-  final String modelOptional;
+  final String apiModelMissing;
+  final String apiFetchModels;
+  final String apiFetchingModels;
+  final String apiPickModel;
+  final String apiSearchModels;
+  final String apiNoModels;
   final String apiKey;
   final String keyHint;
   final String apiCheck;
   final String apiSetup;
   final String apiSend;
-  final String apiAuto;
-  final String apiCost;
   final String apiNetwork;
   final String apiResponse;
   final String apiStorage;
   final String apiReset;
+  final String apiTest;
+  final String apiTesting;
+  final String Function(int ms, String reply) apiTestOk;
+  final String Function(int ms, int count) apiModelsOk;
+  final String Function(String detail) apiTestFailed;
+  final String apiFollowUpHint;
+  final String apiStop;
+  final String apiEdit;
+  final String apiCopy;
+  final String apiCopied;
+  final String apiEditSend;
+  final String apiResetChat;
+  final String apiFirstPrompt;
   final String tryAgain;
   final String chooseMdx;
   final String chooseMdd;
@@ -63,8 +97,12 @@ class Strings {
   final String builtInsAlreadyThere;
   final String newWebDictionary;
   final String newChatDictionary;
+  final String newApiDictionary;
+  final String newLocalDictionary;
   final String editDictionary;
   final String name;
+  final String dictionaryLabel;
+  final String dictionaryLabelHelp;
   final String urlTemplate;
   final String urlTemplateHelp;
   final String chatUrl;
@@ -78,21 +116,37 @@ class Strings {
   final String sentencePrompt;
   final String sentencePromptHelp;
   final String richEditor;
-  final String autoSend;
-  final String autoSendHelp;
   final String css;
   final String cssPreview;
-  final String cssPick;
+  final String cssRulesTab;
+  final String cssCodeTab;
   final String cssLive;
   final String cssOriginal;
-  final String cssPicking;
-  final String cssTip;
-  final String cssElements;
-  final String cssInsert;
-  final String cssHide;
-  final String cssCopy;
-  final String cssCopied;
-  final String cssAiPrompt;
+  final String cssEnableAll;
+  final String cssDisableAll;
+  final String cssInvert;
+  final String cssRefreshCounts;
+  final String cssJumpToCode;
+  final String cssToggleComment;
+  final String cssEmptyRules;
+  final String cssTempAdBlockTooltip;
+  final String webRemoteDebugTitle;
+  final String webRemoteDebugOff;
+  final String Function(int port) webRemoteDebugActive;
+  final String webRemoteDebugRestart;
+  final String shortcutsSection;
+  final String summonHotkeyTitle;
+  final String summonHotkeyUnset;
+  final String summonHotkeyDialogHelp;
+  final String summonHotkeyClear;
+  final String summonHotkeyReset;
+  final String summonHotkeyConflict;
+  final String doubleCtrlCTitle;
+  final String doubleCtrlCHelp;
+  final String altDoubleClickTitle;
+  final String altDoubleClickHelp;
+  final String Function(int count) cssMutedBanner;
+  final String cssRestoreAll;
   final String cssError;
   final String cssDevTools;
   final String cssApply;
@@ -140,15 +194,72 @@ class Strings {
   final String version;
   final String linuxNoWebView;
   final String openInBrowserHint;
-  final String chatFilling;
-  final String chatFilled;
   final String chatNoInput;
   final String chatFillFailed;
-  final String chatSending;
-  final String chatSent;
-  final String chatSend;
   final String chatRestart;
   final String disabled;
+  final String webPreloadTitle;
+  final String webPreloadHelp;
+  final String webPreloadAll;
+  final String Function(int count) webPreloadCount;
+  final String webStatusLoading;
+  final String webStatusReady;
+  final String webStatusError;
+  final String history;
+  final String historyEmptyTitle;
+  final String historyEmptyMessage;
+  final String historySearchHint;
+  final String historySortRecent;
+  final String historySortFrequent;
+  final String historyClear;
+  final String historyClearQuestion;
+  final String historyClearNote;
+  final String Function(int count) historyCount;
+  final String historyRecentSection;
+  final String apiCached;
+  final String apiRegenerate;
+  final String apiCacheTitle;
+  final String Function(int count, String size) apiCacheSummary;
+  final String apiCacheClear;
+  final String apiCacheClearQuestion;
+  final String apiCacheCleared;
+  final String syncTitle;
+  final String syncSubtitle;
+  final String localBackupTitle;
+  final String localExport;
+  final String localImport;
+  final String includeHistoryAndCache;
+  final String includeHistoryAndCacheHelp;
+  final String exportSuccess;
+  final String Function(String summary) importConfirmMessage;
+  final String importConfirmTitle;
+  final String importSuccess;
+  final String importInvalid;
+  final String githubTitle;
+  final String githubRepo;
+  final String githubRepoHelp;
+  final String githubBranch;
+  final String githubToken;
+  final String githubTokenHelp;
+  final String githubSaveConfig;
+  final String githubConfigSaved;
+  final String githubPush;
+  final String githubPullLatest;
+  final String githubLoadVersions;
+  final String githubVersionsTitle;
+  final String githubNoVersions;
+  final String githubLatestTag;
+  final String githubRestore;
+  final String Function(String ref) githubPullConfirmTitle;
+  final String githubPullConfirmNote;
+  final String Function(String shortSha) githubPushDone;
+  final String githubPullDone;
+  final String githubRestoredHint;
+  final String githubErrConfig;
+  final String githubErrAuth;
+  final String githubErrNotFound;
+  final String githubErrNetwork;
+  final String githubErrData;
 
   const Strings({
     required this.lookup,
@@ -179,25 +290,58 @@ class Strings {
     required this.kindChatHint,
     required this.kindApiHint,
     required this.kindLocalHint,
+    required this.addLocalFolder,
+    required this.localFolderRefresh,
+    required this.localFolderRemove,
+    required this.localFolderRemoveQuestion,
+    required this.localFolderRemoveNote,
+    required this.localFolderEmpty,
+    required this.localFolderAlreadyAdded,
+    required this.localFolderSynced,
+    required this.localFolderUpToDate,
+    required this.mdxCacheTitle,
+    required this.mdxCacheSummary,
+    required this.mdxCacheClear,
+    required this.mdxCacheClearQuestion,
+    required this.mdxCacheCleared,
+    required this.popupOpenFull,
+    required this.storagePermissionTitle,
+    required this.storagePermissionNote,
+    required this.storagePermissionGrant,
     required this.apiSettings,
     required this.service,
-    required this.defaultService,
-    required this.setDefault,
+    required this.serviceCustom,
     required this.apiUrl,
     required this.endpointHelp,
     required this.apiModel,
-    required this.modelOptional,
+    required this.apiModelMissing,
+    required this.apiFetchModels,
+    required this.apiFetchingModels,
+    required this.apiPickModel,
+    required this.apiSearchModels,
+    required this.apiNoModels,
     required this.apiKey,
     required this.keyHint,
     required this.apiCheck,
     required this.apiSetup,
     required this.apiSend,
-    required this.apiAuto,
-    required this.apiCost,
     required this.apiNetwork,
     required this.apiResponse,
     required this.apiStorage,
     required this.apiReset,
+    required this.apiTest,
+    required this.apiTesting,
+    required this.apiTestOk,
+    required this.apiModelsOk,
+    required this.apiTestFailed,
+    required this.apiFollowUpHint,
+    required this.apiStop,
+    required this.apiEdit,
+    required this.apiCopy,
+    required this.apiCopied,
+    required this.apiEditSend,
+    required this.apiResetChat,
+    required this.apiFirstPrompt,
     required this.tryAgain,
     required this.chooseMdx,
     required this.chooseMdd,
@@ -209,8 +353,12 @@ class Strings {
     required this.builtInsAlreadyThere,
     required this.newWebDictionary,
     required this.newChatDictionary,
+    required this.newApiDictionary,
+    required this.newLocalDictionary,
     required this.editDictionary,
     required this.name,
+    required this.dictionaryLabel,
+    required this.dictionaryLabelHelp,
     required this.urlTemplate,
     required this.urlTemplateHelp,
     required this.chatUrl,
@@ -224,21 +372,37 @@ class Strings {
     required this.sentencePrompt,
     required this.sentencePromptHelp,
     required this.richEditor,
-    required this.autoSend,
-    required this.autoSendHelp,
     required this.css,
     required this.cssPreview,
-    required this.cssPick,
+    required this.cssRulesTab,
+    required this.cssCodeTab,
     required this.cssLive,
     required this.cssOriginal,
-    required this.cssPicking,
-    required this.cssTip,
-    required this.cssElements,
-    required this.cssInsert,
-    required this.cssHide,
-    required this.cssCopy,
-    required this.cssCopied,
-    required this.cssAiPrompt,
+    required this.cssEnableAll,
+    required this.cssDisableAll,
+    required this.cssInvert,
+    required this.cssRefreshCounts,
+    required this.cssJumpToCode,
+    required this.cssToggleComment,
+    required this.cssEmptyRules,
+    required this.cssTempAdBlockTooltip,
+    required this.webRemoteDebugTitle,
+    required this.webRemoteDebugOff,
+    required this.webRemoteDebugActive,
+    required this.webRemoteDebugRestart,
+    required this.shortcutsSection,
+    required this.summonHotkeyTitle,
+    required this.summonHotkeyUnset,
+    required this.summonHotkeyDialogHelp,
+    required this.summonHotkeyClear,
+    required this.summonHotkeyReset,
+    required this.summonHotkeyConflict,
+    required this.doubleCtrlCTitle,
+    required this.doubleCtrlCHelp,
+    required this.altDoubleClickTitle,
+    required this.altDoubleClickHelp,
+    required this.cssMutedBanner,
+    required this.cssRestoreAll,
     required this.cssError,
     required this.cssDevTools,
     required this.cssApply,
@@ -286,15 +450,72 @@ class Strings {
     required this.version,
     required this.linuxNoWebView,
     required this.openInBrowserHint,
-    required this.chatFilling,
-    required this.chatFilled,
     required this.chatNoInput,
     required this.chatFillFailed,
-    required this.chatSending,
-    required this.chatSent,
-    required this.chatSend,
     required this.chatRestart,
     required this.disabled,
+    required this.webPreloadTitle,
+    required this.webPreloadHelp,
+    required this.webPreloadAll,
+    required this.webPreloadCount,
+    required this.webStatusLoading,
+    required this.webStatusReady,
+    required this.webStatusError,
+    required this.history,
+    required this.historyEmptyTitle,
+    required this.historyEmptyMessage,
+    required this.historySearchHint,
+    required this.historySortRecent,
+    required this.historySortFrequent,
+    required this.historyClear,
+    required this.historyClearQuestion,
+    required this.historyClearNote,
+    required this.historyCount,
+    required this.historyRecentSection,
+    required this.apiCached,
+    required this.apiRegenerate,
+    required this.apiCacheTitle,
+    required this.apiCacheSummary,
+    required this.apiCacheClear,
+    required this.apiCacheClearQuestion,
+    required this.apiCacheCleared,
+    required this.syncTitle,
+    required this.syncSubtitle,
+    required this.localBackupTitle,
+    required this.localExport,
+    required this.localImport,
+    required this.includeHistoryAndCache,
+    required this.includeHistoryAndCacheHelp,
+    required this.exportSuccess,
+    required this.importConfirmMessage,
+    required this.importConfirmTitle,
+    required this.importSuccess,
+    required this.importInvalid,
+    required this.githubTitle,
+    required this.githubRepo,
+    required this.githubRepoHelp,
+    required this.githubBranch,
+    required this.githubToken,
+    required this.githubTokenHelp,
+    required this.githubSaveConfig,
+    required this.githubConfigSaved,
+    required this.githubPush,
+    required this.githubPullLatest,
+    required this.githubLoadVersions,
+    required this.githubVersionsTitle,
+    required this.githubNoVersions,
+    required this.githubLatestTag,
+    required this.githubRestore,
+    required this.githubPullConfirmTitle,
+    required this.githubPullConfirmNote,
+    required this.githubPushDone,
+    required this.githubPullDone,
+    required this.githubRestoredHint,
+    required this.githubErrConfig,
+    required this.githubErrAuth,
+    required this.githubErrNotFound,
+    required this.githubErrNetwork,
+    required this.githubErrData,
   });
 
   static Strings of(BuildContext context) =>
@@ -313,7 +534,7 @@ class Strings {
     noDictionariesTitle: "还没有词典",
     noDictionariesMessage: "先加一组内置词典就能查了：德语查词、德语查句和英德查词，都配好了预设。",
     addBuiltIns: "添加内置词典",
-    addBuiltInsHint: "德语、英德的网页词典和 AI 网页，外加 3 个预设",
+    addBuiltInsHint: "德语、英德的网页词典和 AI 网页词典，外加 3 个预设",
     addDictionary: "添加词典",
     lookupHintTitle: "想查点什么？",
     lookupHintMessage: "输入单词或句子，按回车自动匹配预设。",
@@ -322,45 +543,83 @@ class Strings {
     openPresets: "打开预设",
     add: "添加",
     kindWeb: "网页词典",
-    kindChat: "AI 网页",
-    kindApi: "AI 接口",
+    kindChat: "AI 网页词典",
+    kindApi: "AI API 词典",
     kindLocal: "本地词典",
     kindWebHint: "在线查词网站，比如 Duden、DWDS",
-    kindChatHint: "ChatGPT、DeepSeek 这类聊天网页，自动填好问题",
+    kindChatHint: "ChatGPT、DeepSeek 这类聊天网页，自动填好并发送问题",
     kindApiHint: "用自己的 API 密钥直接问 AI",
-    kindLocalHint: "MDX 词典文件",
+    kindLocalHint: "选择一个文件夹，递归扫描其中的 MDX 词典并自动关联 MDD",
+    addLocalFolder: "本地词典目录",
+    localFolderRefresh: "刷新目录",
+    localFolderRemove: "移除目录",
+    localFolderRemoveQuestion: (folder) => "移除目录“$folder”？",
+    localFolderRemoveNote: "该目录下扫描到的本地词典会从列表中移除，硬盘上的原文件不会被删除。",
+    localFolderEmpty: "此目录下暂未找到 MDX 词典，拷入后点击右侧刷新",
+    localFolderAlreadyAdded: "该目录已在列表中，已为你重新扫描",
+    localFolderSynced: (a, u, r, total) => "已刷新（共 $total 本）：新增 $a、更新 $u、移除 $r",
+    localFolderUpToDate: (total) => "目录已是最新（共 $total 本本地词典）",
+    mdxCacheTitle: "本地词典索引缓存",
+    mdxCacheSummary: (n, size) => "$n 个索引 · 约 $size（用于加速大词典打开）",
+    mdxCacheClear: "清空缓存",
+    mdxCacheClearQuestion: "清空全部本地词典索引缓存？",
+    mdxCacheCleared: "已清空本地词典索引缓存",
+    popupOpenFull: "在完整窗口中打开",
+    storagePermissionTitle: "需要文件访问权限",
+    storagePermissionNote:
+        "开启“所有文件访问权限”后，DictBund 可直接原地读取手机目录中的 MDX/MDD 离线词典，无需复制占用双倍空间。",
+    storagePermissionGrant: "去授权",
     apiSettings: "AI 服务设置",
     service: "服务商",
-    defaultService: "跟随默认服务",
-    setDefault: "设为默认服务",
+    serviceCustom: "OpenAI 兼容接口",
     apiUrl: "完整请求地址",
     endpointHelp: "使用 HTTPS，或本机 HTTP。更换服务地址后请重新填写密钥。",
     apiModel: "模型名称",
-    modelOptional: "模型名称（留空使用服务默认值）",
+    apiModelMissing: "请先选择或填写模型名称。",
+    apiFetchModels: "拉取模型",
+    apiFetchingModels: "拉取中…",
+    apiPickModel: "选择模型",
+    apiSearchModels: "搜索模型名称",
+    apiNoModels: "没有匹配的模型",
     apiKey: "API 密钥",
     keyHint: "仅保存在本机，所有使用这个服务的词典共享。",
-    apiCheck: "请检查请求地址、模型和密钥。",
-    apiSetup: "请先配置该服务的地址、模型和密钥。",
+    apiCheck: "请检查请求地址和密钥。",
+    apiSetup: "请先在 AI 服务设置中配置地址和密钥，并在词典中填写模型名称。",
     apiSend: "发送",
-    apiAuto: "打开词条时自动发送",
-    apiCost: "会向所选服务发送查词内容，可能产生费用。",
     apiNetwork: "请求超时或连接失败。",
     apiResponse: "未收到可用的回复，请检查接口格式。",
     apiStorage: "无法读写本机密钥存储。",
     apiReset: "清除此服务的配置和密钥？",
+    apiTest: "测试连接",
+    apiTesting: "测试中…",
+    apiTestOk: (ms, reply) => "已连通 · ${ms}ms · $reply",
+    apiModelsOk: (ms, count) => "已连通 · ${ms}ms · 获取到 $count 个模型",
+    apiTestFailed: (detail) => "连接失败：$detail",
+    apiFollowUpHint: "继续追问…",
+    apiStop: "停止",
+    apiEdit: "编辑",
+    apiCopy: "复制",
+    apiCopied: "已复制",
+    apiEditSend: "保存并重发",
+    apiResetChat: "重置对话",
+    apiFirstPrompt: "首轮提示词",
     tryAgain: "重试",
     chooseMdx: "选择 MDX 词典",
     chooseMdd: "添加 MDD 资源（可选）",
-    mdxHint: "电脑上引用原文件，手机上导入到应用内。可同时选择一本 MDX 和配套的 MDD 文件。",
+    mdxHint: "直接引用原文件，不复制词典。可在词典管理页添加本地词典目录批量扫描与刷新。",
     mdxInvalid: "词典或资源文件无法读取，请检查路径和文件格式。",
     mdxPick: "请选择一本 MDX 词典和可选的 MDD 资源。",
     mdxMissing: "这本词典未收录该词。",
     builtInsAdded: (d, p) => "加了 $d 个词典、$p 个预设",
     builtInsAlreadyThere: "内置词典都已经在了",
     newWebDictionary: "新建网页词典",
-    newChatDictionary: "新建 AI 网页",
+    newChatDictionary: "新建 AI 网页词典",
+    newApiDictionary: "新建 AI API 词典",
+    newLocalDictionary: "新建本地词典",
     editDictionary: "编辑词典",
     name: "名字",
+    dictionaryLabel: "标签（可选）",
+    dictionaryLabelHelp: "两字简标，如 德英、英德、德德、词典、变位；仅在管理页与同预设重名时显示",
     urlTemplate: "查词网址",
     urlTemplateHelp: "用 <word> 代表要查的词，比如 https://www.dwds.de/wb/<word>",
     chatUrl: "聊天网页地址",
@@ -374,25 +633,41 @@ class Strings {
     sentencePrompt: "句子用的问题模板",
     sentencePromptHelp: "查整句时用这个；留空就用上面那个",
     richEditor: "富文本输入框",
-    autoSend: "填好后自动发送",
-    autoSendHelp: "关掉的话，填好后点一下“发送”才问",
     css: "页面样式（CSS）",
     cssPreview: "实时预览 CSS",
-    cssPick: "选取元素",
+    cssRulesTab: "规则排查",
+    cssCodeTab: "代码编辑",
     cssLive: "预览中",
     cssOriginal: "原网页",
-    cssPicking: "在左侧点击元素，按 Esc 取消选取。",
-    cssTip: "直接编辑 CSS 即时预览。选取元素可查看选择器和匹配数量。",
-    cssElements: "当前元素及上级元素 · × 表示匹配数量",
-    cssInsert: "添加样式规则",
-    cssHide: "隐藏所有匹配元素",
-    cssCopy: "复制 CSS 和选择器给 AI",
-    cssCopied: "已复制提示词、选择器和 CSS，未发送网页内容。",
-    cssAiPrompt: "请帮我整理下面的词典网页 CSS。按页面布局、隐藏元素、词条排版分组，保留原有效果和必要的覆盖顺序。优先使用稳定的选择器，不要误隐藏释义、例句或发音。以下选择器和匹配数仅供参考。只返回可直接粘贴的 CSS。",
+    cssEnableAll: "全开",
+    cssDisableAll: "全关",
+    cssInvert: "反选",
+    cssRefreshCounts: "刷新当前页命中数量",
+    cssJumpToCode: "定位到代码",
+    cssToggleComment: "注释/取消注释 (Ctrl+/)",
+    cssEmptyRules: "暂无 CSS 规则，切换到「代码编辑」添加规则。",
+    cssTempAdBlockTooltip: "调试时临时开关去广告（不修改词典保存的设置）",
+    webRemoteDebugTitle: "WebView 远程调试",
+    webRemoteDebugOff: "开启后暴露本机 CDP 端口 9222，供 Chrome DevTools 或 AI 实时调试网页",
+    webRemoteDebugActive: (port) => "已开启 · 本机端口 127.0.0.1:$port",
+    webRemoteDebugRestart: "重启 DictBund 后生效（127.0.0.1:9222）",
+    shortcutsSection: "快捷查词",
+    summonHotkeyTitle: "唤起查词窗口",
+    summonHotkeyUnset: "未设置",
+    summonHotkeyDialogHelp: "请直接按下想要的组合键（例如 Alt+F1、Ctrl+Alt+D）",
+    summonHotkeyClear: "关闭快捷键",
+    summonHotkeyReset: "恢复默认",
+    summonHotkeyConflict: "该快捷键已被其他程序占用，请换一个组合键",
+    doubleCtrlCTitle: "双击 Ctrl+C 查词",
+    doubleCtrlCHelp: "快速连按两次 Ctrl+C，自动取剪贴板内容查词或查句",
+    altDoubleClickTitle: "Alt + 左键双击查词",
+    altDoubleClickHelp: "按住 Alt 双击单词自动取词，查完自动还原剪贴板",
+    cssMutedBanner: (n) => "规则排查中已临时停用 $n 条规则",
+    cssRestoreAll: "全部恢复",
     cssError: "无法连接预览页，请检查网页是否已加载。",
     cssDevTools: "开发者工具 F12",
     cssApply: "应用到表单",
-    cssHelp: "加在页面上的 CSS，用来隐藏顶栏、调字号等",
+    cssHelp: "加在页面上的 CSS，用来隐藏顶栏、调字号等（保存带注释版，查词时自动精简）",
     adBlock: "去广告",
     adBlockHelp: "挡掉常见广告网络的请求，并隐藏广告位",
     save: "保存",
@@ -415,7 +690,7 @@ class Strings {
     device: "适用设备",
     allDevices: "全部设备",
     mobile: "移动端",
-    desktop: "电脑",
+    desktop: "PC",
     inputKind: "查询类型",
     newPreset: "新建预设",
     editPreset: "编辑预设",
@@ -436,15 +711,72 @@ class Strings {
     version: "版本",
     linuxNoWebView: "Linux 版暂时还不能在应用里打开网页词典。",
     openInBrowserHint: "可以先复制下面的网址，用浏览器打开：",
-    chatFilling: "正在打开页面、填问题…",
-    chatFilled: "问题已填好，点“发送”就问",
     chatNoInput: "没找到输入框，可能需要先登录",
-    chatFillFailed: "没填进去，可以手动粘贴后点“发送”",
-    chatSending: "正在发送…",
-    chatSent: "已发送",
-    chatSend: "发送",
+    chatFillFailed: "没能自动填进去，可以点“重新开始”或手动粘贴",
     chatRestart: "重新开始",
     disabled: "已停用",
+    webPreloadTitle: "网页词典同时加载数",
+    webPreloadHelp: "并发预加载相邻网页词典与 AI 网页词典以加速切换，超出上限自动释放较远页面",
+    webPreloadAll: "全部（不限制）",
+    webPreloadCount: (n) => n == 1 ? "1 本（仅当前）" : "$n 本",
+    webStatusLoading: "加载中…",
+    webStatusReady: "已就绪",
+    webStatusError: "加载失败",
+    history: "查词历史",
+    historyEmptyTitle: "还没有查词记录",
+    historyEmptyMessage: "每次查词会自动记录频次和词形，方便回顾高频词或以后导入 Anki。",
+    historySearchHint: "筛选历史词条",
+    historySortRecent: "最近查询",
+    historySortFrequent: "高频优先",
+    historyClear: "清空历史",
+    historyClearQuestion: "清空全部查词历史？",
+    historyClearNote: "不会影响词典配置和 AI 接口缓存。",
+    historyCount: (n) => "共 $n 条记录",
+    historyRecentSection: "最近查过",
+    apiCached: "来自缓存",
+    apiRegenerate: "重新生成",
+    apiCacheTitle: "AI 接口结果缓存",
+    apiCacheSummary: (n, size) => "$n 条缓存 · 约 $size（高频词优先保留）",
+    apiCacheClear: "清空缓存",
+    apiCacheClearQuestion: "清空全部 AI 接口缓存？",
+    apiCacheCleared: "已清空 AI 接口缓存",
+    syncTitle: "备份与同步",
+    syncSubtitle: "本地导入导出 · GitHub 私有仓库",
+    localBackupTitle: "本地导入与导出",
+    localExport: "导出备份",
+    localImport: "导入并覆盖",
+    includeHistoryAndCache: "同时包含查词历史与 AI 缓存",
+    includeHistoryAndCacheHelp: "默认仅包含词库（词典、CSS、预设）；不包含任何 API 密钥",
+    exportSuccess: "备份已导出",
+    importConfirmTitle: "导入并覆盖当前数据？",
+    importConfirmMessage: (summary) => "将用备份文件覆盖本地数据：$summary。此操作不可撤销。",
+    importSuccess: "已导入并覆盖本地数据",
+    importInvalid: "无法读取备份文件，请检查 JSON 格式是否正确。",
+    githubTitle: "GitHub 私有仓库同步",
+    githubRepo: "仓库（用户名/仓库名）",
+    githubRepoHelp: "例如 2-3-5-7/dictbund-sync，建议使用私有仓库",
+    githubBranch: "分支",
+    githubToken: "Personal Access Token",
+    githubTokenHelp: "仅保存在本机安全存储中，只需该仓库的 Contents 读写权限；同步绝不上传 AI 密钥",
+    githubSaveConfig: "保存仓库配置",
+    githubConfigSaved: "已保存 GitHub 配置",
+    githubPush: "推送到 GitHub",
+    githubPullLatest: "拉取最新版本",
+    githubLoadVersions: "查看历史版本",
+    githubVersionsTitle: "最近提交版本（可用于还原）",
+    githubNoVersions: "仓库里还没有提交记录。",
+    githubLatestTag: "最新",
+    githubRestore: "还原此版本",
+    githubPullConfirmTitle: (ref) => "拉取 $ref 并覆盖本地？",
+    githubPullConfirmNote: "拉取后会直接覆盖本地对应数据。",
+    githubPushDone: (sha) => "已推送到 GitHub（$sha）",
+    githubPullDone: "已拉取并覆盖本地数据",
+    githubRestoredHint: "已还原该历史版本到本地。确认无误后，点一次「推送到 GitHub」即可将它发布为最新提交。",
+    githubErrConfig: "请先填写正确的仓库名（用户名/仓库名）和 Token。",
+    githubErrAuth: "GitHub 认证失败或权限不足，请检查 Token 是否有 Contents 读写权限。",
+    githubErrNotFound: "未找到仓库、分支或 library.json 文件。",
+    githubErrNetwork: "连接 GitHub 超时或网络失败。",
+    githubErrData: "仓库中的数据格式无效。",
   );
 
   static final en = Strings(
@@ -471,47 +803,86 @@ class Strings {
     openPresets: "Open Presets",
     add: "Add",
     kindWeb: "Web dictionary",
-    kindChat: "AI chat page",
-    kindApi: "AI API",
+    kindChat: "AI web dictionary",
+    kindApi: "AI API dictionary",
     kindLocal: "Local dictionary",
     kindWebHint: "An online dictionary site, like Duden or DWDS",
-    kindChatHint:
-        "A chat page like ChatGPT or DeepSeek, with the question filled in",
+    kindChatHint: "A chat page like ChatGPT or DeepSeek, with the question filled and sent automatically",
     kindApiHint: "Ask an AI directly with your own API key",
-    kindLocalHint: "MDX dictionary files",
+    kindLocalHint:
+        "Pick a folder to recursively scan MDX dictionaries and pair MDD files",
+    addLocalFolder: "Local dictionary folder",
+    localFolderRefresh: "Refresh folder",
+    localFolderRemove: "Remove folder",
+    localFolderRemoveQuestion: (folder) => "Remove folder “$folder”?",
+    localFolderRemoveNote: "Dictionaries scanned from this folder will be removed from DictBund. Files on disk are not deleted.",
+    localFolderEmpty: "No MDX dictionaries found in this folder yet. Copy files in and tap Refresh.",
+    localFolderAlreadyAdded: "Folder already added; rescanned for changes",
+    localFolderSynced: (a, u, r, total) =>
+        "Refreshed ($total total): +$a added, $u updated, -$r removed",
+    localFolderUpToDate: (total) => "Up to date ($total local dictionaries)",
+    mdxCacheTitle: "Local dictionary index cache",
+    mdxCacheSummary: (n, size) =>
+        "$n indexes · ~$size (speeds up opening large MDX files)",
+    mdxCacheClear: "Clear cache",
+    mdxCacheClearQuestion: "Clear all local dictionary index caches?",
+    mdxCacheCleared: "Local dictionary index cache cleared",
+    popupOpenFull: "Open in full app",
+    storagePermissionTitle: "Storage access needed",
+    storagePermissionNote: "Grant All Files Access so DictBund can read MDX/MDD dictionaries directly from your folders without copying large files.",
+    storagePermissionGrant: "Grant access",
     apiSettings: "AI services",
     service: "Service",
-    defaultService: "Use default service",
-    setDefault: "Use as default",
+    serviceCustom: "OpenAI Compatible",
     apiUrl: "Full request URL",
     endpointHelp: "Use HTTPS or HTTP on localhost. Re-enter the key after changing the URL.",
     apiModel: "Model ID",
-    modelOptional: "Model ID (optional override)",
+    apiModelMissing: "Choose or enter a model ID first.",
+    apiFetchModels: "Fetch models",
+    apiFetchingModels: "Fetching…",
+    apiPickModel: "Choose model",
+    apiSearchModels: "Search models",
+    apiNoModels: "No matching models",
     apiKey: "API key",
     keyHint:
         "Saved on this device and shared by dictionaries using this service.",
-    apiCheck: "Check the URL, model and key.",
-    apiSetup: "Set up this service before asking.",
+    apiCheck: "Check the URL and API key.",
+    apiSetup: "Configure this service in AI settings and choose a model for this dictionary.",
     apiSend: "Send",
-    apiAuto: "Send automatically on opening a result",
-    apiCost: "Sends your query to the service. Charges may apply.",
     apiNetwork: "Connection failed or timed out.",
     apiResponse: "No answer in the expected format.",
     apiStorage: "Cannot access secure storage.",
     apiReset: "Remove this service and its key?",
+    apiTest: "Test connection",
+    apiTesting: "Testing…",
+    apiTestOk: (ms, reply) => "Connected · ${ms}ms · $reply",
+    apiModelsOk: (ms, count) => "Connected · ${ms}ms · $count models",
+    apiTestFailed: (detail) => "Connection failed: $detail",
+    apiFollowUpHint: "Ask a follow-up…",
+    apiStop: "Stop",
+    apiEdit: "Edit",
+    apiCopy: "Copy",
+    apiCopied: "Copied",
+    apiEditSend: "Save & resend",
+    apiResetChat: "Reset chat",
+    apiFirstPrompt: "Initial prompt",
     tryAgain: "Retry",
     chooseMdx: "Choose MDX file",
     chooseMdd: "Add MDD resources (optional)",
-    mdxHint: "Desktop uses the original files. Mobile imports a copy. Select one MDX and any companion MDD files.",
+    mdxHint: "Reads MDX/MDD files directly in place without copying. Add a local dictionary folder from the Dictionaries page to scan and refresh automatically.",
     mdxInvalid: "Cannot read this dictionary or resource. Check its location and format.",
     mdxPick: "Select one MDX and optional MDD files.",
     mdxMissing: "No entry for this word.",
     builtInsAdded: (d, p) => "Added $d dictionaries and $p presets",
     builtInsAlreadyThere: "The built-in dictionaries are all here already",
     newWebDictionary: "New web dictionary",
-    newChatDictionary: "New AI chat page",
+    newChatDictionary: "New AI web dictionary",
+    newApiDictionary: "New AI API dictionary",
+    newLocalDictionary: "New local dictionary",
     editDictionary: "Edit dictionary",
     name: "Name",
+    dictionaryLabel: "Label (optional)",
+    dictionaryLabelHelp: "Short tag such as DE-EN, EN-DE, Dict; shown in management and when names repeat in a preset",
     urlTemplate: "Lookup address",
     urlTemplateHelp:
         "<word> stands for the word, as in https://www.dwds.de/wb/<word>",
@@ -527,25 +898,43 @@ class Strings {
     sentencePrompt: "Question for sentences",
     sentencePromptHelp: "Used for whole sentences; empty uses the one above",
     richEditor: "Rich text input box",
-    autoSend: "Send once filled in",
-    autoSendHelp: "When off, press Send to ask",
     css: "Page style (CSS)",
     cssPreview: "Preview CSS",
-    cssPick: "Pick element",
+    cssRulesTab: "Rules",
+    cssCodeTab: "Code",
     cssLive: "Live CSS",
     cssOriginal: "CSS off",
-    cssPicking: "Click an element on the left. Esc cancels.",
-    cssTip: "Edit CSS for a live preview. Pick an element to see selectors and match counts.",
-    cssElements: "Element and ancestors · × matches",
-    cssInsert: "Add rule",
-    cssHide: "Hide all matches",
-    cssCopy: "Copy CSS and selectors for AI",
-    cssCopied: "Copied a prompt, selectors and CSS. Nothing was sent.",
-    cssAiPrompt: "Organize this dictionary CSS by layout, hidden elements and typography. Preserve behavior and cascade. Prefer stable selectors. Keep definitions, examples and audio visible. Selector counts are for reference. Return only CSS.",
+    cssEnableAll: "All on",
+    cssDisableAll: "All off",
+    cssInvert: "Invert",
+    cssRefreshCounts: "Refresh DOM match counts",
+    cssJumpToCode: "Jump to code",
+    cssToggleComment: "Toggle comment (Ctrl+/)",
+    cssEmptyRules: "No CSS rules yet. Switch to Code to add rules.",
+    cssTempAdBlockTooltip: "Temporarily toggle ad blocking for preview (does not change saved dictionary setting)",
+    webRemoteDebugTitle: "WebView remote debugging",
+    webRemoteDebugOff: "Expose localhost CDP port 9222 for Chrome DevTools or AI live DOM inspection",
+    webRemoteDebugActive: (port) => "Active on 127.0.0.1:$port",
+    webRemoteDebugRestart: "Restart DictBund to apply (127.0.0.1:9222)",
+    shortcutsSection: "Quick lookup",
+    summonHotkeyTitle: "Summon lookup window",
+    summonHotkeyUnset: "Not set",
+    summonHotkeyDialogHelp:
+        "Press your desired key combination (e.g. Alt+F1, Ctrl+Alt+D)",
+    summonHotkeyClear: "Disable",
+    summonHotkeyReset: "Reset",
+    summonHotkeyConflict: "This shortcut is already in use by another app",
+    doubleCtrlCTitle: "Double Ctrl+C lookup",
+    doubleCtrlCHelp:
+        "Press Ctrl+C twice quickly to look up the copied word or sentence",
+    altDoubleClickTitle: "Alt + Double-click lookup",
+    altDoubleClickHelp: "Hold Alt and double-click a word to look it up while preserving your clipboard",
+    cssMutedBanner: (n) => "$n rules temporarily muted in Rules view",
+    cssRestoreAll: "Restore all",
     cssError: "Cannot reach the preview. Check that the page has loaded.",
     cssDevTools: "DevTools F12",
     cssApply: "Apply to form",
-    cssHelp: "CSS added to the page, to hide headers or change sizes",
+    cssHelp: "CSS added to the page, to hide headers or change sizes (comments kept for debugging, minified on lookup)",
     adBlock: "Block ads",
     adBlockHelp: "Blocks requests to common ad networks and hides ad slots",
     save: "Save",
@@ -591,15 +980,77 @@ class Strings {
     linuxNoWebView:
         "The Linux version can't open web dictionaries inside the app yet.",
     openInBrowserHint: "Copy this address and open it in a browser for now:",
-    chatFilling: "Opening the page and filling in the question…",
-    chatFilled: "Question filled in, press Send to ask",
     chatNoInput: "No input box found; you may need to sign in first",
-    chatFillFailed: "Couldn't fill it in; paste it yourself and press Send",
-    chatSending: "Sending…",
-    chatSent: "Sent",
-    chatSend: "Send",
+    chatFillFailed: "Couldn't fill it in automatically; try Start over or paste it yourself",
     chatRestart: "Start over",
     disabled: "Off",
+    webPreloadTitle: "Concurrent web dictionaries",
+    webPreloadHelp: "Preloads nearby web and AI web dictionaries for instant switching and releases distant tabs beyond this limit",
+    webPreloadAll: "All (no limit)",
+    webPreloadCount: (n) => n == 1 ? "1 (current only)" : "$n",
+    webStatusLoading: "Loading…",
+    webStatusReady: "Ready",
+    webStatusError: "Load failed",
+    history: "Lookup history",
+    historyEmptyTitle: "No lookup history yet",
+    historyEmptyMessage: "Words and frequencies are tracked automatically so you can review frequent terms or export them later.",
+    historySearchHint: "Filter history",
+    historySortRecent: "Recent",
+    historySortFrequent: "Most frequent",
+    historyClear: "Clear history",
+    historyClearQuestion: "Clear all lookup history?",
+    historyClearNote: "Your dictionaries and AI cache will not be affected.",
+    historyCount: (n) => n == 1 ? "1 entry" : "$n entries",
+    historyRecentSection: "Recent lookups",
+    apiCached: "Cached",
+    apiRegenerate: "Regenerate",
+    apiCacheTitle: "AI API cache",
+    apiCacheSummary: (n, size) =>
+        "$n cached · ~$size (frequent words protected)",
+    apiCacheClear: "Clear cache",
+    apiCacheClearQuestion: "Clear all cached AI API responses?",
+    apiCacheCleared: "AI API cache cleared",
+    syncTitle: "Backup & Sync",
+    syncSubtitle: "Local export/import · Private GitHub repo",
+    localBackupTitle: "Local export & import",
+    localExport: "Export backup",
+    localImport: "Import (overwrite)",
+    includeHistoryAndCache: "Include lookup history & AI cache",
+    includeHistoryAndCacheHelp: "Default includes only your library (dictionaries, CSS, presets); API keys are never included",
+    exportSuccess: "Backup exported",
+    importConfirmTitle: "Import and overwrite local data?",
+    importConfirmMessage: (summary) =>
+        "This will overwrite local data with: $summary. This cannot be undone.",
+    importSuccess: "Local data overwritten from backup",
+    importInvalid:
+        "Could not read backup file. Check that it is valid DictBund JSON.",
+    githubTitle: "GitHub private repo sync",
+    githubRepo: "Repository (owner/repo)",
+    githubRepoHelp:
+        "e.g. 2-3-5-7/dictbund-sync (private repository recommended)",
+    githubBranch: "Branch",
+    githubToken: "Personal Access Token",
+    githubTokenHelp: "Stored only in local secure storage. Needs Contents read/write on this repo; AI API keys are never pushed",
+    githubSaveConfig: "Save repo settings",
+    githubConfigSaved: "GitHub settings saved",
+    githubPush: "Push to GitHub",
+    githubPullLatest: "Pull latest",
+    githubLoadVersions: "Recent versions",
+    githubVersionsTitle: "Recent commits (restore an earlier version)",
+    githubNoVersions: "No commits in this repository yet.",
+    githubLatestTag: "Latest",
+    githubRestore: "Restore",
+    githubPullConfirmTitle: (ref) => "Pull $ref and overwrite local data?",
+    githubPullConfirmNote:
+        "Local data will be overwritten with the selected version.",
+    githubPushDone: (sha) => "Pushed to GitHub ($sha)",
+    githubPullDone: "Pulled and overwritten local data",
+    githubRestoredHint: "Restored to local. Once verified, press Push to publish it as the new latest commit.",
+    githubErrConfig: "Enter a valid repository (owner/repo) and token first.",
+    githubErrAuth: "GitHub authentication failed. Check that the token has Contents read/write permission.",
+    githubErrNotFound: "Repository, branch, or library.json was not found.",
+    githubErrNetwork: "Connection to GitHub failed or timed out.",
+    githubErrData: "Remote data format is invalid.",
   );
 }
 

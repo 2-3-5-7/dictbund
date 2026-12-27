@@ -3,6 +3,7 @@
 import "package:dictbund/data/builtin_json.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
+import "package:dictbund/web/css_tools.dart";
 
 /// A preset made from built-in dictionaries, by name.
 class BuiltInPreset {
@@ -123,4 +124,39 @@ Library upgradeBuiltinRules(Library library) {
   }
 
   return library.copyWith(presets: library.presets.map(upgrade).toList());
+}
+
+/// Upgrades unchanged, comment-free built-in CSS in existing libraries to the
+/// commented built-in version so users immediately get readable rules in the
+/// CSS workbench without overwriting any custom edits.
+Library upgradeBuiltinCss(Library library) {
+  final builtins = {
+    for (final d in builtInDictionaries())
+      if (d.config.css.contains("/*"))
+        d.name: (
+          url: d.config.urlTemplate,
+          css: d.config.css,
+          normalized: normalizeCssForCompare(d.config.css),
+        ),
+  };
+  var changed = false;
+  final upgraded = [
+    for (final entry in library.dictionaries)
+      () {
+        final web = entry.web;
+        final source = builtins[entry.name];
+        if (web == null ||
+            source == null ||
+            web.urlTemplate != source.url ||
+            (web.css.contains("/*") && !web.css.contains("/* ============"))) {
+          return entry;
+        }
+        if (normalizeCssForCompare(web.css) != source.normalized) {
+          return entry;
+        }
+        changed = true;
+        return entry.copyWith(web: web.copyWith(css: source.css));
+      }(),
+  ];
+  return changed ? library.copyWith(dictionaries: upgraded) : library;
 }

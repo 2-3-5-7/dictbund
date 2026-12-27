@@ -45,6 +45,12 @@ class Win32Window {
   // Inserts |content| into the window tree.
   void SetChildContent(HWND content);
 
+  // Moves Win32 keyboard focus to the hosted Flutter child view.
+  void FocusChildContent();
+
+  // Returns the hosted Flutter child window handle, or nullptr.
+  HWND GetChildContent();
+
   // Returns the backing Window handle to enable clients to set icon and other
   // window properties. Returns nullptr if the window has been destroyed.
   HWND GetHandle();
@@ -90,7 +96,14 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  // Persists the current window bounds and maximized state for future launches.
+  void SaveWindowBounds() noexcept;
+
   bool quit_on_close_ = false;
+  bool has_shown_ = false;
+  bool start_maximized_ = false;
+  bool has_normal_rect_ = false;
+  RECT last_normal_rect_{};
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;
