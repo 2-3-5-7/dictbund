@@ -26,6 +26,9 @@ class ApiCacheEntry {
   /// Exact rendered initial prompt that keys this conversation.
   final String prompt;
 
+  /// Canonical signature of reasoning/extra options (empty for default).
+  final String options;
+
   /// Full conversation history (first user turn + assistant reply + follow-ups).
   final List<AiMessage> messages;
 
@@ -39,6 +42,7 @@ class ApiCacheEntry {
     required this.service,
     required this.model,
     required this.prompt,
+    this.options = "",
     required this.messages,
     required this.createdAt,
     required this.lastUsedAt,
@@ -64,6 +68,7 @@ class ApiCacheEntry {
     final service = (json["service"] as String? ?? "").trim();
     final model = (json["model"] as String? ?? "").trim();
     final prompt = json["prompt"] as String? ?? "";
+    final options = (json["options"] as String? ?? "").trim();
     final now = DateTime.now().toUtc();
     final rawKey = json["key"] as String?;
     final rawMessages = json["messages"];
@@ -82,12 +87,18 @@ class ApiCacheEntry {
     return ApiCacheEntry(
       key: rawKey != null && rawKey.isNotEmpty
           ? rawKey
-          : apiCacheKey(service: service, model: model, prompt: prompt),
+          : apiCacheKey(
+              service: service,
+              model: model,
+              prompt: prompt,
+              options: options,
+            ),
       query: (json["query"] as String? ?? "").trim(),
       dictionaryName: (json["dictionaryName"] as String? ?? "").trim(),
       service: service,
       model: model,
       prompt: prompt,
+      options: options,
       messages: messages,
       createdAt:
           DateTime.tryParse(json["createdAt"] as String? ?? "")?.toUtc() ?? now,
@@ -104,6 +115,7 @@ class ApiCacheEntry {
     "service": service,
     "model": model,
     "prompt": prompt,
+    if (options.isNotEmpty) "options": options,
     "response": response,
     "messages": [for (final m in messages) m.toJson()],
     "createdAt": createdAt.toIso8601String(),
@@ -122,19 +134,24 @@ class ApiCacheEntry {
     service: service,
     model: model,
     prompt: prompt,
+    options: options,
     messages: messages ?? this.messages,
     createdAt: createdAt ?? this.createdAt,
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
   );
 }
 
-/// Deterministic, collision-resistant cache key for `(service, model, prompt)`.
+/// Deterministic, collision-resistant cache key for
+/// `(service, model, prompt, options)`. When [options] is empty, matches the
+/// legacy key format so existing cached entries remain valid.
 String apiCacheKey({
   required String service,
   required String model,
   required String prompt,
+  String options = "",
 }) {
-  final bytes = utf8.encode(prompt);
+  final material = options.isEmpty ? prompt : "$prompt\u0000$options";
+  final bytes = utf8.encode(material);
   // Two independent 32-bit FNV-1a hashes + length keep keys short and stable.
   var h1 = 0x811c9dc5;
   var h2 = 0x050c5d1f;
@@ -163,16 +180,18 @@ class ApiCache {
   int get totalBytes => entries.fold(0, (sum, e) => sum + e.approxBytes);
 
   /// Fast synchronous check whether any entry matches [prompt] (optionally
-  /// constrained by explicit [provider] and [model]).
+  /// constrained by explicit [provider], [model], and [options]).
   bool hasCandidate({
     required String prompt,
     String provider = "",
     String model = "",
+    String options = "",
   }) {
     final p = provider.trim().toLowerCase();
     final m = model.trim();
     for (final e in entries) {
       if (e.prompt != prompt) continue;
+      if (e.options != options) continue;
       if (p.isNotEmpty && e.service.toLowerCase() != p) continue;
       if (m.isNotEmpty && e.model != m) continue;
       return true;
@@ -180,15 +199,21 @@ class ApiCache {
     return false;
   }
 
-  /// Exact lookup by resolved `(service, model, prompt)`.
+  /// Exact lookup by resolved `(service, model, prompt, options)`.
   ApiCacheEntry? find({
     required String service,
     required String model,
     required String prompt,
+    String options = "",
   }) {
-    final key = apiCacheKey(service: service, model: model, prompt: prompt);
+    final key = apiCacheKey(
+      service: service,
+      model: model,
+      prompt: prompt,
+      options: options,
+    );
     for (final e in entries) {
-      if (e.key == key && e.prompt == prompt) return e;
+      if (e.key == key && e.prompt == prompt && e.options == options) return e;
     }
     return null;
   }
@@ -212,6 +237,7 @@ class ApiCache {
     required String service,
     required String model,
     required String prompt,
+    String options = "",
     String? response,
     List<AiMessage>? messages,
     DateTime? at,
@@ -233,7 +259,12 @@ class ApiCache {
       return this;
     }
     final now = (at ?? DateTime.now()).toUtc();
-    final key = apiCacheKey(service: service, model: model, prompt: prompt);
+    final key = apiCacheKey(
+      service: service,
+      model: model,
+      prompt: prompt,
+      options: options,
+    );
     final entry = ApiCacheEntry(
       key: key,
       query: query.trim(),
@@ -241,13 +272,14 @@ class ApiCache {
       service: service.toLowerCase(),
       model: model,
       prompt: prompt,
+      options: options,
       messages: resolvedMessages,
       createdAt: now,
       lastUsedAt: now,
     );
     final list = [
       for (final e in entries)
-        if (!(e.key == key && e.prompt == prompt)) e,
+        if (!(e.key == key && e.prompt == prompt && e.options == options)) e,
       entry,
     ];
     return ApiCache(_evict(list, protectedQueries, maxEntries, maxBytes));

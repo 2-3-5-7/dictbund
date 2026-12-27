@@ -78,6 +78,18 @@ class AndroidBridge {
     }
   }
 
+  Future<String> getDeviceName() async {
+    if (!_isAndroid) return "";
+    try {
+      return (await _channel.invokeMethod<String>("getDeviceName") ?? "")
+          .trim();
+    } on MissingPluginException {
+      return "";
+    } on PlatformException {
+      return "";
+    }
+  }
+
   Future<bool> hasStoragePermission() async {
     if (!_isAndroid) return true;
     try {

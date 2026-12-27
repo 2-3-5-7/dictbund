@@ -198,12 +198,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _ => false,
     };
     final isWindowsUi = theme.platform == TargetPlatform.windows;
+    final isAndroidUi = theme.platform == TargetPlatform.android;
     final settings = ref.watch(settingsProvider);
     final limit = settings.effectiveWebPreloadLimit(mobile: isMobile);
     final historyCount = ref.watch(historyProvider.select((h) => h.length));
     final apiCache = ref.watch(apiCacheProvider);
     final webRemoteDebug = settings.webRemoteDebug;
-    final showRemoteDebug = !kIsWeb && Platform.isWindows && isWindowsUi;
+    final isAndroidDebug = !kIsWeb && Platform.isAndroid && isAndroidUi;
+    final showRemoteDebug =
+        (!kIsWeb && Platform.isWindows && isWindowsUi) || isAndroidDebug;
     final activeDebugPort = windowsRemoteDebugPort;
     final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
     Widget heading(String text) => Padding(
@@ -314,25 +317,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             leading: const Icon(Icons.bug_report_outlined),
                             title: Text(s.webRemoteDebugTitle),
                             subtitle: Text(
-                              webRemoteDebug
-                                  ? (activeDebugPort != null
-                                        ? s.webRemoteDebugActive(
-                                            activeDebugPort,
-                                          )
-                                        : s.webRemoteDebugRestart)
-                                  : (activeDebugPort != null
-                                        ? s.webRemoteDebugRestart
-                                        : s.webRemoteDebugOff),
+                              isAndroidDebug
+                                  ? (webRemoteDebug
+                                        ? s.webRemoteDebugAndroidActive
+                                        : s.webRemoteDebugAndroidOff)
+                                  : (webRemoteDebug
+                                        ? (activeDebugPort != null
+                                              ? s.webRemoteDebugActive(
+                                                  activeDebugPort,
+                                                )
+                                              : s.webRemoteDebugRestart)
+                                        : (activeDebugPort != null
+                                              ? s.webRemoteDebugRestart
+                                              : s.webRemoteDebugOff)),
                             ),
                             trailing: AppSwitch(
                               value: webRemoteDebug,
-                              onChanged: (value) => unawaited(
-                                ref
-                                    .read(settingsProvider.notifier)
-                                    .change(
-                                      (st) => st.withWebRemoteDebug(value),
-                                    ),
-                              ),
+                              onChanged: (value) {
+                                unawaited(
+                                  ref
+                                      .read(settingsProvider.notifier)
+                                      .change(
+                                        (st) => st.withWebRemoteDebug(value),
+                                      ),
+                                );
+                                if (isAndroidDebug) {
+                                  unawaited(configureAndroidRemoteDebug(value));
+                                }
+                              },
                             ),
                           ),
                         ],

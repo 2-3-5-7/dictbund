@@ -9,6 +9,7 @@ import "package:dictbund/data/api_cache_store.dart";
 import "package:dictbund/data/history.dart";
 import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/library.dart";
+import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_result.dart";
@@ -337,6 +338,204 @@ void main() {
       expect(legacyHit?.messages.length, 2);
       expect(legacyHit?.response, "树");
     });
+
+    test("reasoningEffort and extraParams map per provider, protect core keys, and scope cache", () {
+      const profile = AiProfile("https://example.com/v1/chat/completions", "k");
+      const msgs = [AiMessage.user("Hi")];
+
+      // Default omits reasoning fields completely.
+      final defBody = buildAiChatRequestBody(
+        (
+          service: AiService.openrouter,
+          profile: profile,
+          model: "openai/gpt-5",
+          reasoningEffort: "",
+          extraParams: const {},
+        ),
+        msgs,
+        stream: true,
+      );
+      expect(defBody.containsKey("reasoning"), isFalse);
+      expect(defBody.containsKey("reasoning_effort"), isFalse);
+      expect(defBody.containsKey("thinking"), isFalse);
+      expect(defBody["stream"], isTrue);
+
+      // OpenRouter maps off -> none, medium -> medium, and merges extraParams.
+      final orBody = buildAiChatRequestBody(
+        (
+          service: AiService.openrouter,
+          profile: profile,
+          model: "openai/gpt-5",
+          reasoningEffort: "medium",
+          extraParams: const {
+            "provider": {"sort": "latency"},
+            "model": "hijack",
+            "messages": [],
+            "stream": false,
+          },
+        ),
+        msgs,
+        stream: true,
+      );
+      expect(orBody["reasoning"], {"effort": "medium"});
+      expect(orBody["provider"], {"sort": "latency"});
+      expect(orBody["model"], "openai/gpt-5");
+      expect(orBody["stream"], isTrue);
+      expect((orBody["messages"] as List).length, 1);
+
+      final orOff = buildAiChatRequestBody(
+        (
+          service: AiService.openrouter,
+          profile: profile,
+          model: "openai/gpt-5",
+          reasoningEffort: "off",
+          extraParams: const {
+            "reasoning": {"effort": "high"},
+          },
+        ),
+        msgs,
+        stream: false,
+      );
+      // extraParams overrides quick selector when explicitly specified.
+      expect(orOff["reasoning"], {"effort": "high"});
+      expect(orOff.containsKey("stream"), isFalse);
+
+      // Custom OpenAI-compatible uses reasoning_effort.
+      final customBody = buildAiChatRequestBody(
+        (
+          service: AiService.custom,
+          profile: profile,
+          model: "o3-mini",
+          reasoningEffort: "off",
+          extraParams: const {"temperature": 0.2},
+        ),
+        msgs,
+        stream: true,
+      );
+      expect(customBody["reasoning_effort"], "none");
+      expect(customBody["temperature"], 0.2);
+
+      // DeepSeek maps off -> disabled, low/medium/high -> enabled.
+      final dsOn = buildAiChatRequestBody(
+        (
+          service: AiService.deepseek,
+          profile: profile,
+          model: "deepseek-chat",
+          reasoningEffort: "low",
+          extraParams: const {},
+        ),
+        msgs,
+        stream: true,
+      );
+      expect(dsOn["thinking"], {"type": "enabled"});
+      final dsOff = buildAiChatRequestBody(
+        (
+          service: AiService.deepseek,
+          profile: profile,
+          model: "deepseek-chat",
+          reasoningEffort: "off",
+          extraParams: const {},
+        ),
+        msgs,
+        stream: true,
+      );
+      expect(dsOff["thinking"], {"type": "disabled"});
+
+      // WebDictionaryApi JSON round-trip and canonical cache signature.
+      const plain = WebDictionaryApi(
+        provider: "openrouter",
+        model: "openai/gpt-5",
+        prompt: "Define <word>",
+      );
+      expect(plain.toJson().containsKey("reasoningEffort"), isFalse);
+      expect(plain.toJson().containsKey("extraParams"), isFalse);
+      expect(plain.cacheOptionsSignature, "");
+
+      const tunedA = WebDictionaryApi(
+        provider: "openrouter",
+        model: "openai/gpt-5",
+        prompt: "Define <word>",
+        reasoningEffort: "medium",
+        extraParams: '{"b": 2, "a": {"y": 1, "x": 0}}',
+      );
+      const tunedB = WebDictionaryApi(
+        provider: "openrouter",
+        model: "openai/gpt-5",
+        prompt: "Define <word>",
+        reasoningEffort: "medium",
+        extraParams: '{"a": {"x": 0, "y": 1}, "b": 2}',
+      );
+      expect(tunedA.cacheOptionsSignature, tunedB.cacheOptionsSignature);
+      expect(WebDictionaryApi.fromJson(tunedA.toJson()), tunedA);
+
+      // ApiCache keeps options separate while remaining compatible with "".
+      final c = ApiCache.empty.put(
+        query: "Haus",
+        dictionaryName: "AI",
+        service: "openrouter",
+        model: "openai/gpt-5",
+        prompt: "Define Haus",
+        options: tunedA.cacheOptionsSignature,
+        response: "房屋（中等推理）",
+      );
+      expect(
+        c.find(
+          service: "openrouter",
+          model: "openai/gpt-5",
+          prompt: "Define Haus",
+        ),
+        isNull,
+      );
+      expect(
+        c
+            .find(
+              service: "openrouter",
+              model: "openai/gpt-5",
+              prompt: "Define Haus",
+              options: tunedB.cacheOptionsSignature,
+            )
+            ?.response,
+        "房屋（中等推理）",
+      );
+    });
+
+    test(
+      "streamChatResolved fires onThinking on reasoning SSE deltas",
+      () async {
+        final capturedBodies = <Map<String, dynamic>>[];
+        String replyFor(Map<String, dynamic> body) {
+          capturedBodies.add(body);
+          return 'data: {"choices":[{"delta":{"reasoning":"Step 1"}}]}\n\n'
+              'data: {"choices":[{"delta":{"reasoning_content":"Step 2"}}]}\n\n'
+              'data: {"choices":[{"delta":{"content":"Answer"}}]}\n\n'
+              "data: [DONE]\n\n";
+        }
+
+        await HttpOverrides.runZoned(() async {
+          final profiles = _LocalProfiles(
+            "http://127.0.0.1:12345/v1/chat/completions",
+          );
+          final req = AiRequest(profiles);
+          final target = await req.resolve(
+            const WebDictionaryApi(
+              provider: "openrouter",
+              model: "openai/gpt-5",
+              prompt: "Define <word>",
+              reasoningEffort: "medium",
+              extraParams: '{"provider":{"sort":"latency"}}',
+            ),
+          );
+          var thinkingCalls = 0;
+          final chunks = await req.streamChatResolved(target, const [
+            AiMessage.user("Define Haus"),
+          ], onThinking: () => thinkingCalls++).toList();
+          expect(thinkingCalls, 1);
+          expect(chunks.join(), "Answer");
+          expect(capturedBodies.single["reasoning"], {"effort": "medium"});
+          expect(capturedBodies.single["provider"], {"sort": "latency"});
+        }, createHttpClient: (_) => _FakeHttpClient(replyFor));
+      },
+    );
   });
 
   testWidgets(
@@ -359,6 +558,7 @@ void main() {
           "http://127.0.0.1:12345/v1/chat/completions",
         );
         final cacheStore = MemoryApiCacheStore();
+        final settingsStore = MemorySettingsStore();
         const config = WebDictionaryApi(
           provider: "custom",
           model: "test-model",
@@ -370,6 +570,8 @@ void main() {
             aiProfilesProvider.overrideWithValue(profiles),
             apiCacheStoreProvider.overrideWithValue(cacheStore),
             initialApiCacheProvider.overrideWithValue(cacheStore.cache),
+            settingsStoreProvider.overrideWithValue(settingsStore),
+            initialSettingsProvider.overrideWithValue(settingsStore.settings),
           ],
           child: MaterialApp(
             locale: const Locale("zh", "CN"),
@@ -452,6 +654,17 @@ void main() {
         expect(seenHistories.last.length, 1);
         expect(find.textContaining("Reply #4"), findsOneWidget);
         expect(find.text("Plural form?"), findsNothing);
+
+        // Zoom in/out persists to device-local AppSettings and resets cleanly.
+        expect(find.text("100%"), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey("apiZoomIn")));
+        await tester.pumpAndSettle();
+        expect(settingsStore.settings.apiFontSize, isNotNull);
+        expect(find.text("100%"), findsNothing);
+        await tester.tap(find.byKey(const ValueKey("apiZoomReset")));
+        await tester.pumpAndSettle();
+        expect(settingsStore.settings.apiFontSize, isNull);
+        expect(find.text("100%"), findsOneWidget);
       }, createHttpClient: (_) => _FakeHttpClient(replyFor));
     },
   );

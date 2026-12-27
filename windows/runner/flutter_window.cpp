@@ -10,6 +10,74 @@
 namespace {
 
 constexpr const char kDesktopChannelName[] = "org.dictbund/desktop_hotkeys";
+constexpr const wchar_t kOrigFlutterViewProcProp[] =
+    L"DictBundOrigFlutterViewProc";
+
+// Windows Clipboard History (Win+V) and some automation/clipboard tools inject
+// synthetic Ctrl+V via SendInput with wScan == 0. Flutter's Windows
+// KeyboardKeyEmbedderHandler maps scancode 0 for both Ctrl and V to the same
+// physical key and synthesizes Ctrl-up before V-down, breaking paste
+// (flutter/flutter#143997). Backfilling the hardware scancode via
+// MapVirtualKeyW when lParam's scancode byte is 0 restores standard Ctrl+V.
+LPARAM PatchMissingScanCode(WPARAM wparam, LPARAM lparam) noexcept {
+  if ((lparam & 0x00FF0000) != 0) {
+    return lparam;
+  }
+  const UINT vk = static_cast<UINT>(wparam);
+  if (vk == 0 || vk == VK_PACKET) {
+    return lparam;
+  }
+  const UINT vsc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+  const UINT scan = vsc & 0xFF;
+  if (scan == 0) {
+    return lparam;
+  }
+  LPARAM patched = lparam | (static_cast<LPARAM>(scan) << 16);
+  if ((vsc & 0xFF00) == 0xE000 || (vsc & 0xFF00) == 0xE100) {
+    patched |= (static_cast<LPARAM>(1) << 24);
+  }
+  return patched;
+}
+
+LRESULT CALLBACK FlutterViewSubclassProc(HWND hwnd,
+                                         UINT message,
+                                         WPARAM wparam,
+                                         LPARAM lparam) noexcept {
+  auto orig_proc = reinterpret_cast<WNDPROC>(
+      GetPropW(hwnd, kOrigFlutterViewProcProp));
+  if (!orig_proc) {
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+  }
+  switch (message) {
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+      lparam = PatchMissingScanCode(wparam, lparam);
+      break;
+    case WM_NCDESTROY:
+      RemovePropW(hwnd, kOrigFlutterViewProcProp);
+      SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(orig_proc));
+      break;
+    default:
+      break;
+  }
+  return CallWindowProcW(orig_proc, hwnd, message, wparam, lparam);
+}
+
+void InstallFlutterViewKeyFix(HWND child) noexcept {
+  if (!child || !IsWindow(child)) return;
+  if (GetPropW(child, kOrigFlutterViewProcProp) != nullptr) return;
+  auto orig = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(child, GWLP_WNDPROC));
+  if (!orig || orig == &FlutterViewSubclassProc) return;
+  if (!SetPropW(child, kOrigFlutterViewProcProp,
+                reinterpret_cast<HANDLE>(orig))) {
+    return;
+  }
+  SetWindowLongPtrW(child, GWLP_WNDPROC,
+                    reinterpret_cast<LONG_PTR>(&FlutterViewSubclassProc));
+}
 
 int ReadIntArg(const flutter::EncodableMap& map, const char* key, int fallback) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -54,6 +122,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  InstallFlutterViewKeyFix(GetChildContent());
   SetupDesktopChannel();
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

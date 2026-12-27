@@ -32,32 +32,64 @@ const webDictionaryChatScript = r"""
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  function find(selector) {
+  function findAll(selector) {
     try {
-      return document.querySelector(selector);
+      return Array.prototype.slice.call(document.querySelectorAll(selector));
     } catch (e) {
-      return null;
+      return [];
     }
+  }
+
+  function isVisible(el) {
+    if (!el) return false;
+    try {
+      var cs = window.getComputedStyle(el);
+      if (
+        cs &&
+        (cs.display === 'none' ||
+          cs.visibility === 'hidden' ||
+          cs.opacity === '0')
+      ) {
+        return false;
+      }
+      if (el.getBoundingClientRect) {
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  function find(selector, accept) {
+    var list = findAll(selector);
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if ((!accept || accept(el)) && isVisible(el)) return el;
+    }
+    for (var j = 0; j < list.length; j++) {
+      if (!accept || accept(list[j])) return list[j];
+    }
+    return null;
   }
 
   async function waitFor(selector, timeout, accept) {
     var waited = 0;
     while (true) {
-      var el = find(selector);
-      if (el && (!accept || accept(el))) return el;
+      var el = find(selector, accept);
+      if (el) return el;
       if (waited >= timeout) return null;
       await wait(200);
       waited += 200;
     }
   }
 
-  function isRich(el, hint) {
+  function isRich(el) {
     if (el.isContentEditable) return true;
     var editable = el.getAttribute && el.getAttribute('contenteditable');
     if (editable !== null && editable !== undefined && editable !== 'false') {
       return true;
     }
-    return !!hint && el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT';
+    return el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT';
   }
 
   function currentText(el, rich) {
@@ -125,8 +157,8 @@ const webDictionaryChatScript = r"""
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  function type(el, text, richHint) {
-    var rich = isRich(el, richHint);
+  function type(el, text) {
+    var rich = isRich(el);
     if (rich) {
       typeRich(el, text);
     } else {
@@ -136,10 +168,51 @@ const webDictionaryChatScript = r"""
     return rich;
   }
 
-  function usable(el) {
-    if (el.disabled) return false;
+  function isStopButton(el) {
+    var aria = ((el.getAttribute && el.getAttribute('aria-label')) || '').trim();
+    if (/^(stop|停止)/i.test(aria)) return true;
+    var testid = ((el.getAttribute && el.getAttribute('data-testid')) || '').trim();
+    return testid === 'stop-button';
+  }
+
+  function usableSubmit(el, inputForm) {
+    if (!el || el.disabled) return false;
     var aria = el.getAttribute && el.getAttribute('aria-disabled');
-    return aria !== 'true';
+    if (aria === 'true') return false;
+    if (!isVisible(el)) return false;
+    if (isStopButton(el)) return false;
+    if (inputForm && el.closest && el.closest('form') !== inputForm) {
+      return false;
+    }
+    return true;
+  }
+
+  async function waitForSubmit(selector, inputEl, timeout) {
+    var inputForm = inputEl && inputEl.closest ? inputEl.closest('form') : null;
+    var waited = 0;
+    while (true) {
+      var list = findAll(selector);
+      for (var i = 0; i < list.length; i++) {
+        if (usableSubmit(list[i], inputForm)) return list[i];
+      }
+      if (!inputForm) {
+        for (var j = 0; j < list.length; j++) {
+          if (usableSubmit(list[j], null)) return list[j];
+        }
+      }
+      if (waited >= timeout) {
+        // Fallback: if inputForm didn't contain any match, try any visible
+        // usable submit button on the page.
+        if (inputForm) {
+          for (var k = 0; k < list.length; k++) {
+            if (usableSubmit(list[k], null)) return list[k];
+          }
+        }
+        return null;
+      }
+      await wait(200);
+      waited += 200;
+    }
   }
 
   async function fill(options) {
@@ -153,7 +226,7 @@ const webDictionaryChatScript = r"""
     // it again, so check a moment later and type again if needed.
     for (var attempt = 0; attempt < 4; attempt++) {
       el = find(options.input) || el;
-      var rich = type(el, options.text, options.richEditor);
+      var rich = type(el, options.text);
       await wait(attempt === 0 ? 450 : 700);
       el = find(options.input) || el;
       if (holds(el, rich, options.text)) {
@@ -171,13 +244,13 @@ const webDictionaryChatScript = r"""
       report({ event: 'noInput', token: token });
       return;
     }
-    var rich = isRich(el, options.richEditor);
+    var rich = isRich(el);
     if (!holds(el, rich, options.text)) {
-      rich = type(el, options.text, options.richEditor);
+      rich = type(el, options.text);
       await wait(300);
     }
     if (options.submit) {
-      var button = await waitFor(options.submit, 5000, usable);
+      var button = await waitForSubmit(options.submit, el, 5000);
       if (button) {
         button.click();
         report({ event: 'sent', token: token, via: 'button' });

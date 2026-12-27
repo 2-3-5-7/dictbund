@@ -6,6 +6,7 @@ import "dart:io";
 
 import "package:dictbund/api/github_sync.dart";
 import "package:dictbund/data/backup.dart";
+import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/decor.dart";
@@ -251,17 +252,44 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     });
     try {
       await ref.read(githubSyncConfigStoreProvider).save(config);
-      final client = GitHubSyncClient(config);
-      final sha = await client.push(
-        library: ref.read(libraryProvider),
-        history: _includeExtrasGitHub ? ref.read(historyProvider) : null,
-        apiCache: _includeExtrasGitHub ? ref.read(apiCacheProvider) : null,
+      final androidName = await AndroidBridge.instance.getDeviceName();
+      final deviceTag = buildSyncDeviceTag(
+        hostOrModel: androidName.isNotEmpty ? androidName : null,
       );
-      final commits = await client.listCommits(limit: 5);
+      final library = ref.read(libraryProvider);
+      final history = _includeExtrasGitHub ? ref.read(historyProvider) : null;
+      final apiCache = _includeExtrasGitHub ? ref.read(apiCacheProvider) : null;
+      final client = GitHubSyncClient(config);
+      final commitMessage = client.formatCommitMessage(
+        library: library,
+        history: history,
+        apiCache: apiCache,
+        deviceTag: deviceTag,
+      );
+      final result = await client.push(
+        library: library,
+        history: history,
+        apiCache: apiCache,
+        message: commitMessage,
+      );
       if (!mounted) return;
-      setState(() => _commits = commits);
-      final short = sha.length > 7 ? sha.substring(0, 7) : sha;
-      tell(context, s.githubPushDone(short));
+      if (result.unchanged) {
+        tell(context, s.githubPushUpToDate);
+      } else {
+        final created = GitHubCommit(
+          sha: result.sha,
+          message: result.message,
+          date: DateTime.now().toUtc(),
+        );
+        setState(() {
+          final existing = _commits ?? const <GitHubCommit>[];
+          _commits = [
+            created,
+            ...existing.where((c) => c.sha != result.sha),
+          ].take(5).toList();
+        });
+        tell(context, s.githubPushDone(result.shortSha));
+      }
     } on GitHubSyncException catch (e) {
       if (mounted) setState(() => _error = _errorMessage(s, e));
     } finally {

@@ -141,6 +141,43 @@ String fillWebDictionaryPrompt(
       .replaceAll(webDictionarySentencePlaceholder, "");
 }
 
+/// Supported quick reasoning-effort values on [WebDictionaryApi].
+/// Empty string (`""`) omits the parameter and follows the model default.
+const apiReasoningEffortValues = ["", "off", "low", "medium", "high"];
+
+/// Normalizes a stored reasoning-effort setting to a supported value.
+String normalizeReasoningEffort(String? value) {
+  final normalized = (value ?? "").trim().toLowerCase();
+  return apiReasoningEffortValues.contains(normalized) ? normalized : "";
+}
+
+/// Parses [raw] as a JSON object (`{...}`) of extra Chat Completions fields.
+/// Returns an empty map when [raw] is blank, or `null` when invalid or not a
+/// JSON object.
+Map<String, dynamic>? parseApiExtraParams(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return const {};
+  try {
+    final decoded = jsonDecode(trimmed);
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return decoded.cast<String, dynamic>();
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
+Object? _canonicalizeJson(Object? value) {
+  if (value is Map) {
+    final keys = value.keys.map((k) => k.toString()).toList()..sort();
+    return {for (final k in keys) k: _canonicalizeJson(value[k])};
+  }
+  if (value is List) {
+    return [for (final item in value) _canonicalizeJson(item)];
+  }
+  return value;
+}
+
 /// A dictionary answered by an AI API instead of a page. The service, its
 /// key and its address are set once in the AI settings and shared by
 /// every API dictionary that uses that service; a dictionary only picks
@@ -162,12 +199,22 @@ class WebDictionaryApi {
   /// Wait for a press before asking, instead of asking on every lookup.
   final bool manual;
 
+  /// Quick reasoning-effort preset: `""` (default), `"off"`, `"low"`,
+  /// `"medium"`, or `"high"`.
+  final String reasoningEffort;
+
+  /// Optional JSON object merged into the Chat Completions request body
+  /// (e.g. `{"provider": {"sort": "latency"}}`).
+  final String extraParams;
+
   const WebDictionaryApi({
     this.provider = "",
     this.model = "",
     this.prompt = "",
     this.translationPrompt = "",
     this.manual = false,
+    this.reasoningEffort = "",
+    this.extraParams = "",
   });
 
   factory WebDictionaryApi.fromJson(Map<String, dynamic> json) {
@@ -177,6 +224,10 @@ class WebDictionaryApi {
       prompt: _readPrompt(json["prompt"] as String?),
       translationPrompt: _readPrompt(json["translationPrompt"] as String?),
       manual: json["manual"] as bool? ?? false,
+      reasoningEffort: normalizeReasoningEffort(
+        json["reasoningEffort"] as String?,
+      ),
+      extraParams: json["extraParams"] as String? ?? "",
     );
   }
 
@@ -186,6 +237,8 @@ class WebDictionaryApi {
     "prompt": prompt,
     "translationPrompt": translationPrompt,
     "manual": manual,
+    if (reasoningEffort.isNotEmpty) "reasoningEffort": reasoningEffort,
+    if (extraParams.trim().isNotEmpty) "extraParams": extraParams,
   };
 
   WebDictionaryApi copyWith({
@@ -194,6 +247,8 @@ class WebDictionaryApi {
     String? prompt,
     String? translationPrompt,
     bool? manual,
+    String? reasoningEffort,
+    String? extraParams,
   }) {
     return WebDictionaryApi(
       provider: provider ?? this.provider,
@@ -201,7 +256,24 @@ class WebDictionaryApi {
       prompt: prompt ?? this.prompt,
       translationPrompt: translationPrompt ?? this.translationPrompt,
       manual: manual ?? this.manual,
+      reasoningEffort: reasoningEffort != null
+          ? normalizeReasoningEffort(reasoningEffort)
+          : this.reasoningEffort,
+      extraParams: extraParams ?? this.extraParams,
     );
+  }
+
+  /// Canonical signature of [reasoningEffort] and [extraParams] for cache keys.
+  /// Returns `""` when both are default/empty so legacy cache entries still hit.
+  String get cacheOptionsSignature {
+    final effort = normalizeReasoningEffort(reasoningEffort);
+    final parsed = parseApiExtraParams(extraParams);
+    final hasExtra = parsed != null && parsed.isNotEmpty;
+    if (effort.isEmpty && !hasExtra) return "";
+    return jsonEncode({
+      if (effort.isNotEmpty) "r": effort,
+      if (hasExtra) "e": _canonicalizeJson(parsed),
+    });
   }
 
   String promptFor(String word) => fillWebDictionaryPrompt(
@@ -217,11 +289,20 @@ class WebDictionaryApi {
       other.model == model &&
       other.prompt == prompt &&
       other.translationPrompt == translationPrompt &&
-      other.manual == manual;
+      other.manual == manual &&
+      other.reasoningEffort == reasoningEffort &&
+      other.extraParams == extraParams;
 
   @override
-  int get hashCode =>
-      Object.hash(provider, model, prompt, translationPrompt, manual);
+  int get hashCode => Object.hash(
+    provider,
+    model,
+    prompt,
+    translationPrompt,
+    manual,
+    reasoningEffort,
+    extraParams,
+  );
 }
 
 /// Only internal whitespace separates a phrase from a single word.

@@ -142,8 +142,21 @@ class _LookupPageState extends ConsumerState<LookupPage> {
   }
 
   Future<void> _openHistory() async {
+    // Unfocus before pushing so Navigator's route focus restoration does not
+    // re-focus the search box and pop up the mobile soft keyboard on return.
+    _focus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     final picked = await openHistoryPage(context);
-    if (!mounted || picked == null || picked.trim().isEmpty) return;
+    if (!mounted) return;
+    _focus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _focus.unfocus();
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
+    });
+    if (picked == null || picked.trim().isEmpty) return;
     _controller.text = picked;
     _lookup(picked);
   }
@@ -239,6 +252,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                                 : entry.word,
                           ),
                           onPressed: () {
+                            _focus.unfocus();
                             _controller.text = entry.word;
                             _lookup(entry.word);
                           },
@@ -719,6 +733,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         prompt: api.promptFor(widget.query),
         provider: api.provider,
         model: api.model,
+        options: api.cacheOptionsSignature,
       );
     }
 

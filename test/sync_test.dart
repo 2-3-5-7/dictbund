@@ -184,8 +184,16 @@ class _FakeGitHubServer {
       if (content == null) {
         sendJson(404, {"message": "Not Found"});
       } else {
-        req.response.statusCode = 200;
-        req.response.write(content);
+        final accept = req.headers.value(HttpHeaders.acceptHeader) ?? "";
+        if (accept.contains("raw")) {
+          req.response.statusCode = 200;
+          req.response.write(content);
+        } else {
+          sendJson(200, {
+            "sha": "blob-$sha-$file",
+            "content": base64Encode(utf8.encode(content)),
+          });
+        }
       }
       await req.response.close();
       return;
@@ -266,7 +274,14 @@ void main() {
       final client = GitHubSyncClient(config, apiBase: base);
 
       // 1. First push onto an empty repo (library only).
-      final sha1 = await client.push(library: _sampleLibrary("V1 Dict"));
+      final push1 = await client.push(library: _sampleLibrary("V1 Dict"));
+      final sha1 = push1.sha;
+      expect(push1.unchanged, isFalse);
+      expect(fake.commits.length, 1);
+
+      // Pushing identical library skips creating a duplicate commit.
+      final pushDup = await client.push(library: _sampleLibrary("V1 Dict"));
+      expect(pushDup.unchanged, isTrue);
       expect(fake.commits.length, 1);
 
       // 2. Second push with library + history + apiCache -> 1 atomic commit.
@@ -284,15 +299,16 @@ void main() {
         prompt: "Define Haus",
         response: "房子",
       );
-      final sha2 = await client.push(
+      final sha2 = (await client.push(
         library: _sampleLibrary("V2 Dict"),
         history: hist,
         apiCache: cache,
-      );
+      )).sha;
       expect(fake.commits.length, 2);
 
       // 3. Third push (suppose user messed up CSS in V3).
-      final sha3 = await client.push(library: _sampleLibrary("V3 Broken"));
+      final sha3 = (await client.push(library: _sampleLibrary("V3 Broken")))
+          .sha;
       expect(fake.commits.length, 3);
 
       // Recent commits list returns latest first: V3, V2, V1.
@@ -309,7 +325,7 @@ void main() {
       expect(restored.apiCache!.length, 1);
 
       // Re-pushing restored version creates a new commit #4 on top of main!
-      final sha4 = await client.push(library: restored.library);
+      final sha4 = (await client.push(library: restored.library)).sha;
       expect(fake.commits.length, 4);
       expect(sha4, isNot(sha3));
 
@@ -347,6 +363,46 @@ void main() {
             GitHubSyncErrorKind.auth,
           ),
         ),
+      );
+    });
+
+    test("default commit message includes device tag", () async {
+      expect(
+        buildSyncDeviceTag(operatingSystem: "windows", hostOrModel: "Zack-PC"),
+        "[PC · Zack-PC]",
+      );
+      expect(
+        buildSyncDeviceTag(
+          operatingSystem: "android",
+          hostOrModel: "Redmi K60",
+        ),
+        "[Android · Redmi K60]",
+      );
+      expect(
+        buildSyncDeviceTag(
+          operatingSystem: "windows",
+          hostOrModel: "localhost",
+        ),
+        "[PC]",
+      );
+      final fake = _FakeGitHubServer();
+      final base = await fake.start();
+      addTearDown(fake.close);
+      final client = GitHubSyncClient(
+        const GitHubSyncConfig(
+          repo: "u/r",
+          branch: "main",
+          token: "valid-token",
+        ),
+        apiBase: base,
+      );
+      await client.push(
+        library: _sampleLibrary("Duden"),
+        deviceTag: "[Android · Redmi K60]",
+      );
+      expect(
+        fake.commits.last["message"],
+        "[Android · Redmi K60] DictBund sync (1 dicts, 0 presets)",
       );
     });
   });

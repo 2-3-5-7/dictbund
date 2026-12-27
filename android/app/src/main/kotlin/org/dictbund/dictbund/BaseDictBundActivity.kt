@@ -3,24 +3,86 @@ package org.dictbund.dictbund
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Insets
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
+import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.Collections
+import java.util.WeakHashMap
 
 abstract class BaseDictBundActivity : FlutterActivity() {
     protected open val isPopupMode: Boolean = false
 
     private var bridgeChannel: MethodChannel? = null
     private var initialLookupText: String = ""
+    private var webViewInsetsHook: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private val hookedWebViews = Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         initialLookupText = extractLookupText(intent)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val decor = window.decorView
+            val listener = ViewTreeObserver.OnGlobalLayoutListener {
+                stripSystemBarInsetsFromWebViews(decor)
+            }
+            webViewInsetsHook = listener
+            decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        }
+    }
+
+    override fun onDestroy() {
+        webViewInsetsHook?.let { listener ->
+            val vto = window?.decorView?.viewTreeObserver
+            if (vto != null && vto.isAlive) {
+                vto.removeOnGlobalLayoutListener(listener)
+            }
+        }
+        webViewInsetsHook = null
+        super.onDestroy()
+    }
+
+    /**
+     * On Android 15+ edge-to-edge, embedded WebViews receive the Activity's
+     * status/nav bar and cutout insets as CSS `env(safe-area-inset-*)` even
+     * though Flutter's Scaffold already renders chrome above/below the WebView,
+     * causing a ~40px blank band at the top of sites like DeepSeek and ChatGPT.
+     * Strip system-bar/cutout insets on WebViews while preserving IME (keyboard).
+     */
+    private fun stripSystemBarInsetsFromWebViews(view: View) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (view is WebView) {
+            if (hookedWebViews.add(view)) {
+                view.setOnApplyWindowInsetsListener { v, insets ->
+                    val stripped = WindowInsets.Builder(insets)
+                        .setInsets(WindowInsets.Type.statusBars(), Insets.NONE)
+                        .setInsets(WindowInsets.Type.navigationBars(), Insets.NONE)
+                        .setInsets(WindowInsets.Type.displayCutout(), Insets.NONE)
+                        .setInsetsIgnoringVisibility(WindowInsets.Type.statusBars(), Insets.NONE)
+                        .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), Insets.NONE)
+                        .setInsetsIgnoringVisibility(WindowInsets.Type.displayCutout(), Insets.NONE)
+                        .build()
+                    v.onApplyWindowInsets(stripped)
+                }
+                view.requestApplyInsets()
+            }
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                stripSystemBarInsetsFromWebViews(view.getChildAt(i))
+            }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -73,6 +135,20 @@ abstract class BaseDictBundActivity : FlutterActivity() {
                     "requestStoragePermission" -> {
                         requestAllFilesAccess()
                         result.success(hasAllFilesAccess())
+                    }
+
+                    "getDeviceName" -> {
+                        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                            Settings.Global.getString(
+                                contentResolver,
+                                Settings.Global.DEVICE_NAME,
+                            )
+                        } else {
+                            null
+                        }
+                        val resolved = name?.trim().takeUnless { it.isNullOrEmpty() }
+                            ?: Build.MODEL?.trim().orEmpty()
+                        result.success(resolved)
                     }
 
                     else -> result.notImplemented()

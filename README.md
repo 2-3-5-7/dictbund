@@ -1,80 +1,75 @@
 # DictBund
 
-把好几本词典放在一起查：网页词典、AI 网页、AI 接口和本地 MDX 词典，一个词一次查完，每本词典一个标签页。
+把好几本词典放在一起查：网页词典、AI 网页词典、AI API 词典和本地 MDX 词典，一个词一次查完，每本词典一个标签页。
 
-主要用在 Android 和 Windows 上；Linux 能编译，但暂时不打包。
+主要用在 Windows 和 Android 上；Linux 能编译，但暂时不打包。
 
-## 现在能做什么（0.1）
+## 核心功能
 
-- 四个页面：查词、词典、预设、设置。手机用底栏，电脑用左边的竖栏，图标下面都有文字。
-- 一键添加内置词典：德语查词、德语查句、英德查词三组，带好预设。
-- 网页词典和 AI 网页（ChatGPT、DeepSeek 等，自动填好问题）：自定义样式、去广告。
-- 预设按语言、查询类型和设备自动匹配，支持启停、复制和拖动排序。
-- AI 接口词典和本地 MDX/MDD 词典，可和网页词典放在同一个预设里。
-- 固定浅色外观，宽屏查词时从左侧切换词典；网页词典支持按设备配置滑动窗口并发预加载（电脑默认 8 本、手机默认 3 本），切换更流畅并自动释放较远页面。
-- 备份与同步：支持本地普通 JSON 导出/覆盖导入，以及手动推送/拉取至 GitHub 私有仓库（默认同步词库，可选附带查词历史与 AI 缓存，支持查看最近提交并还原任意历史版本，绝不上传 API 密钥）。
+- **四栏架构**：查词、词典、预设、设置。手机用底栏，电脑用左侧竖栏，图标下均带文字。
+- **四种词典来源**：
+  - **网页词典**：在线查词网站，支持自定义 CSS、规则级实时调试、去广告。
+  - **AI 网页词典**：DeepSeek 等网页聊天站，自动填入单词/句子模板并发送。
+  - **AI API 词典**：直连 OpenRouter、DeepSeek 或任意 OpenAI 兼容接口，流式 Markdown 渲染、多轮追问、编辑重发、推理强度调节与自定义请求 JSON。
+  - **本地词典目录（MDX/MDD）**：原地递归扫描本地文件夹，一键刷新变更，内置索引缓存加速大词典打开。
+- **自动预设匹配**：按查询语言、单词/句子类型与设备（电脑/移动端）自动匹配预设；支持启停、复制、拖动调整优先级，空库时支持从备份/同步一键导入。
+- **共享滑动窗口预加载**：网页词典与 AI 网页词典共享并发窗口（电脑默认 8 本、手机默认 3 本，可在设置中调整），自动预加载邻近词典并释放远端页面；左侧/顶部标签以明暗区分已加载（或有本地/缓存可瞬开）与未加载状态。
+- **快捷查词**：
+  - **Windows**：全局快捷键呼出/隐藏查词窗口（默认 `Alt+F1`，可自定义）、双击 `Ctrl+C` 查词、`Alt + 左键双击` 取词并自动还原剪贴板；修复了 Windows 剪贴板历史（`Win+V`）在输入框粘贴失效的问题，并记住窗口位置与尺寸。
+  - **Android**：支持系统选字菜单（`PROCESS_TEXT`）半屏弹窗查词，历史记录回填不误弹软键盘，自动消除 Android 15 全面屏下嵌入式 WebView 的顶部虚假安全区留白。
+- **备份与 GitHub 同步**：支持本地 JSON 导出/导入，以及手动推送/拉取至 GitHub 私有仓库（自动附带 `[PC · 主机名]` / `[Android · 设备名]` 提交标记，无变更自动跳过，默认同步词库并可选附带查词历史与 AI 缓存，支持还原任意历史提交，**绝不上传 API 密钥**）。
+- **轻量滚动日志**：自动记录启动耗时、未捕获异常、慢帧、同步与 AI 请求结果到本机应用数据目录的 `dictbund.log`（自动轮转，不记录密钥与 Token）。
 
-Linux 版暂时不能在应用里打开网页词典（Ubuntu 没有 WPE WebKit 包），会显示网址让你用浏览器打开；目前也不做 Linux 的打包。
+Linux 版暂时不能在应用内打开网页词典（Ubuntu 缺少 WPE WebKit 包），会显示网址以便在浏览器打开；目前也不提供 Linux 打包。
 
-## 在 Windows 上调试网页词典
+## 网页词典与远程调试
 
-查词后右键单击左侧的网页词典名，或在词典编辑页点「实时预览 CSS」。前者按当前词预览，点保存直接更新这本词典。后者默认查 Haus，可换词，点「应用到表单」后还要保存词典。离开预览不会自动写入。预览 AI 网页时不会自动填入或发送问题。
+- **Windows CSS 工作台**：查词后右键左侧网页词典名，或在词典编辑页点「实时预览 CSS」。左侧显示网页，右侧支持「规则排查」与「代码编辑」双视图，修改后无需刷新页面。规则排查自动拆分规则并显示中文注释与当前页 DOM 命中数（`×N`），支持全开、全关、反选、按分组开关与一键跳至代码行；代码编辑支持 `Ctrl+/` 安全注释/取消注释，顶部可临时开关 CSS、去广告或按 `F12` 打开 DevTools。正常查词注入时自动去注释并压缩。
+- **WebView 远程调试**：在「设置」中可开启远程调试——Windows 暴露本机 CDP 端口 `127.0.0.1:9222`（重启生效），Android 即时开启 ADB WebView 远程调试（支持 USB / Wi-Fi ADB 与 `chrome://inspect`）。
 
-左侧显示网页，右侧支持「规则排查」和「代码编辑」双视图，修改后无需刷新页面。规则排查会自动拆分每条规则和选择器，显示中文注释与当前页 DOM 命中数量（`×N`），支持全开、全关、反选、按分组开关以及单条勾选实时生效，也支持一键定位到代码行。代码编辑保留完整带注释 CSS，支持 `Ctrl+/` 安全注释/取消注释（自动避开嵌套注释冲突）。顶部可临时切换 CSS 总开关、临时切换「去广告」排查干扰，或按 `F12` 打开开发者工具查看完整 DOM 与计算样式。正常查词页面注入时会自动去除注释并压缩为紧凑模式。
+## AI API 词典
 
-## AI 接口词典
+- **服务与密钥隔离**：在「设置 → AI 服务设置」配置平等的三个服务商：**OpenRouter**、**DeepSeek**、**OpenAI 兼容接口**，支持直接拉取模型列表验证连通性。密钥与自定义地址仅保存在当前设备的安全存储中，同步和导出文件绝不包含密钥。
+- **词典级模型与推理配置**：在词典编辑页选择服务商后可点击「拉取模型」搜索选择模型，分别配置单词与句子问题模板，支持行内「测试连接」（报错时直接展示服务商返回的详细 HTTP 错误信息）：
+  - **推理强度**：提供 `默认 / 关闭 / 低 / 中 / 高` 五档快捷按钮，按服务商自动映射（OpenRouter `reasoning.effort`、OpenAI 兼容 `reasoning_effort`、DeepSeek `thinking.type`；`默认` 不传参）。
+  - **附加请求参数（JSON，可选）**：支持填入任意 JSON 对象（如 `{"provider": {"sort": "latency"}}` 或 `{"temperature": 0.3}`），实时校验并合并入请求体，优先级高于上方推理强度（同时保护 `model`/`messages`/`stream` 核心字段）。
+- **阅读与多轮对话体验**：
+  - 使用浅米灰护眼画布（`#FAFBF8`），支持 Markdown 渲染、推理阶段 `思考中…` 提示、流式输出期间停留在回复开头不自动抢滚动条、随时停止、继续追问、编辑任意历史消息并重发、复制与重置对话。
+  - **独立字号缩放记忆**：PC 默认 `16px`（`2px` 步进），手机默认 `15px`（`1px` 步进）；支持顶栏 `- / 100% / +`（点百分比一键复位），PC 还支持 `Ctrl + 滚轮` 与 `Ctrl + +/-/0`，按设备保存在本机 `settings.json`。
+- **智能缓存与历史**：完整多轮对话自动写入本机 LRU 缓存（`api_cache.json`，高频查词优先保留；切换模型、提示词、推理强度或附加 JSON 时自动隔离失效）；所有查词自动记录频次与词形到 `history.json`，支持按最近/高频排序与筛选。
 
-在「设置 → AI 服务设置」选服务商，填入模型名称和密钥，保存。请求地址要填完整路径，支持 HTTPS 与本机回环 HTTP。服务配置存在当前设备的安全存储中，词典配置和导出文件不包含密钥。
+## 本地词典（MDX / MDD）
 
-在「词典 → 添加 → AI 接口」选择服务商，可覆盖模型、分别填写单词和句子模板。新词典默认手动发送。打开自动发送后，切到该词典才会请求模型，可能产生费用。支持 OpenAI 兼容接口（含 DeepSeek、Gemini、Ollama、自定义地址）及 Anthropic Messages。结果按可复制文本显示，并自动写入本地 LRU 缓存（`api_cache.json`，高频查词优先保留；切换模型或修改提示词时自动失效，随时可点「重新生成」）。每次查词也会自动记录频次与词形到 `history.json`，可在查词框或设置页查看并按最近/高频排序。
+在「词典 → 添加 → 本地词典目录」选择一个或多个本地文件夹（Windows 与 Android 均直接原地读取，不复制占用双倍空间；Android 会引导授予所有文件访问权限），自动递归扫描 `.mdx` 并关联同名 `.mdd` 资源，可在「本地词典」分区标题栏一键刷新增删与管理目录。
 
-## 本地词典
+词条支持内嵌样式、词条跳转、MDD 样式表、图片与常见音频，不运行脚本、不访问外网；大词典自动在应用目录生成索引缓存加速打开，可在设置页一键清空。[dict_reader](https://pub.dev/packages/dict_reader) 暂不支持 MDX 3.0、LZO 和加密记录块。
 
-在「词典 → 添加 → 本地词典」选择一本 MDX 和可选的一个或多个 MDD 文件。Windows 直接引用文件，移动端会复制到应用目录。页面内可读取词条跳转、内嵌样式、MDD 中的样式表、图片和常见音频。词条不运行脚本，不访问外网。Linux 使用纯文本显示。[dict_reader](https://pub.dev/packages/dict_reader) 暂不支持 MDX 3.0、LZO 和加密记录块。
+## 预设匹配与词形还原
 
-添加完成后，到「预设」里勾选新词典并调整顺序。两类词典都使用查词栏当前选择的原词或还原结果。
+- **查询类型与语言识别**：去掉首尾空白后，含内部空白按句子处理，否则按单词处理。本机离线结合 Simplemma 德英词表与 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) 词频（`assets/languages.json.gz`，CC BY-SA 4.0）估计语言，按预设列表从上到下的优先级自动匹配。
+- **词形还原**：查词页默认开启词形还原（如 `Häusern → Haus`、`went → go`），输入框保留原词，点击框内「还原 / 原词」切换按钮可按原词重查。短语与句子保留原文。数据取自 Simplemma 2.0.0（见 `assets/lemmas/NOTICE.txt`），可用 `python tool/build_lemmas.py <Simplemma源码目录> de en` 重建索引。
 
-## 预设匹配
-
-每次提交查询，先去掉首尾空白。内部有空格、制表符或换行就按句子处理，否则按单词处理。AI 网页的两种问题模板也遵循这条规则。回复语言直接写在模板里。
-
-程序在本机估计查询语言。德语、英语、法语、西班牙语、意大利语、葡萄牙语和荷兰语使用词频和字母组合，中文、日语、韩语和俄语按文字特征识别。短词、混合语言和纯汉字日文可能误判。
-
-预设列表越靠上，优先级越高。查词页右侧只有一个匹配项时显示预设名，多个匹配项时可展开切换，手动选择只对本次有效。例如查 Gift 时，德语和英语预设都可能匹配。想让英语优先，就把英语预设拖到前面。没有匹配时，页面显示识别结果，方便调整规则。未识别语言时，只有“所有语言”可以匹配。
-
-## 构建
+## 构建与签名
 
 需要 Flutter 3.50.3。
 
 ```bash
 flutter pub get
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
 flutter test
-flutter build apk        # Android
-flutter build windows    # Windows
-flutter build linux      # Linux
+flutter build apk --release --target-platform android-arm64  # Android
+flutter build windows --release                              # Windows
+flutter build linux                                          # Linux
 ```
 
-每次推送，GitHub Actions 会打出安卓（64 位 ARM）和 Windows 的测试包（`dictbund-<平台>-run<编号>`）。
-
-## 图标
-
-原图在 `branding/`，重新生成图标见 `branding/README.md`。
-
-## 词形还原
-
-查词页默认开启词形还原。输入框保留原词，悬停或长按框内的“还原”按钮可查看还原结果。点击切换到“原词”可按输入的拼写重查，不改变预设。开关对网页和 AI 词典统一生效。短语和句子保留原文。
-
-德语和英语单词先用 Simplemma 离线词表辅助判断语言。词典收录外来词时参考词频，不能消除歧义时由预设顺序决定。还原按所选预设的语言执行，例如 Häusern → Haus、went → go。德语词表未命中时也可尝试移植自德语 Worker 的非激进规则，其他语言目前保留原词。
-
-数据取自本地 Simplemma 2.0.0 的德英词表，软件及数据来源见 assets/lemmas/NOTICE.txt。开发时可从项目根目录执行 `python tool/build_lemmas.py <Simplemma源码目录> de en` 重建索引。运行时不依赖 Python 或 Cloudflare。
-
-## 语言识别数据
-
-随应用打包的 assets/languages.json.gz 由 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) 的词频数据生成，依照 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权。原始来源和署名包含在数据文件及应用的开源许可页。可用 Python 安装 wordfreq 3.1.1 和 msgpack 后运行 tool/build_language_profiles.py 重新生成。
+- **本地签名打包 Android 并安装**：支持通过 `tool/build_android.ps1` 一键打出正式签名 ARM64 Release APK 并 `adb install -r` 覆盖安装，配置说明见 [docs/signing.md](docs/signing.md)。
+- **CI 自动打包**：每次推送，GitHub Actions 会并行运行检查并打出 Android（ARM64 正式签名）和 Windows 测试包（`dictbund-<平台>-run<编号>`）。
+- **图标**：原图在 `branding/`，重新生成图标见 [branding/README.md](branding/README.md)。
 
 ## 致谢
 
-- 思路来自浏览器扩展 Dictionariez（只借鉴想法，没有用它的代码）。
-- 网页词典的配置格式和内置词典列表来自 Ciyue（词悦）的 DictBund 分支；MDX 解析使用 [Ciyue](https://github.com/mumu-lhl/Ciyue) 作者的 [dict_reader](https://github.com/mumu-lhl/dict_reader)（MIT）。AI 客户端由 DictBund 独立实现。
+- 思路来自浏览器扩展 Dictionariez（只借鉴想法，没有复用其代码）。
+- 网页词典配置格式参考自 Ciyue（词悦）分支；MDX 解析使用 [Ciyue](https://github.com/mumu-lhl/Ciyue) 作者的 [dict_reader](https://pub.dev/packages/dict_reader)（MIT）。AI 客户端与多轮会话由 DictBund 独立实现。
 
 本项目代码使用 MIT 许可。

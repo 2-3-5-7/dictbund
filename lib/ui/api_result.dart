@@ -1,12 +1,15 @@
 import "dart:async";
+import "dart:math" as math;
 
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
+import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_markdown_plus/flutter_markdown_plus.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -35,6 +38,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   ResolvedAiTarget? _resolved;
   List<AiMessage> _messages = const [];
   bool _streaming = false;
+  bool _thinking = false;
   bool _fromCache = false;
   bool _showFirstPrompt = false;
   Object? _error;
@@ -64,6 +68,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       _resolved = null;
       _messages = const [];
       _streaming = false;
+      _thinking = false;
       _fromCache = false;
       _showFirstPrompt = false;
       _error = null;
@@ -121,7 +126,12 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     if (provider.isNotEmpty && model.isNotEmpty) {
       final hit = ref
           .read(apiCacheProvider)
-          .find(service: provider, model: model, prompt: _initialPrompt);
+          .find(
+            service: provider,
+            model: model,
+            prompt: _initialPrompt,
+            options: widget.config.cacheOptionsSignature,
+          );
       if (hit != null && hit.messages.isNotEmpty) {
         _messages = List<AiMessage>.of(hit.messages);
         _fromCache = true;
@@ -175,7 +185,8 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     final prefix = _messages.sublist(0, index);
     final nextHistory = [...prefix, AiMessage.user(text)];
     setState(() => _editingIndex = null);
-    _streamHistory(nextHistory, checkCache: false, scrollToBottom: true);
+    _streamHistory(nextHistory, checkCache: false, scrollToBottom: index > 0);
+    if (index == 0) _scrollToTopSoon();
   }
 
   void _regenerateAt(int assistantIndex) {
@@ -214,6 +225,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     _editingIndex = null;
     _followUpController.clear();
     _startInitial(forceRefresh: true);
+    _scrollToTopSoon();
   }
 
   void _stopStreaming() {
@@ -229,6 +241,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     setState(() {
       _messages = trimmed;
       _streaming = false;
+      _thinking = false;
     });
     _saveToCacheIfPossible(trimmed);
   }
@@ -259,6 +272,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     void applyState() {
       _messages = pending;
       _streaming = true;
+      _thinking = false;
       _fromCache = false;
       _error = null;
       _editingIndex = null;
@@ -302,6 +316,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
               service: target.service.name,
               model: target.model,
               prompt: _initialPrompt,
+              options: widget.config.cacheOptionsSignature,
             );
         if (hit != null && hit.messages.isNotEmpty) {
           current.close();
@@ -310,6 +325,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
           setState(() {
             _messages = List<AiMessage>.of(hit.messages);
             _streaming = false;
+            _thinking = false;
             _fromCache = true;
           });
           return;
@@ -317,15 +333,28 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       }
 
       final buffer = StringBuffer();
-      await for (final delta in current.streamChatResolved(target, history)) {
+      await for (final delta in current.streamChatResolved(
+        target,
+        history,
+        onThinking: () {
+          if (mounted &&
+              _request == current &&
+              token == _lookupId &&
+              !_thinking) {
+            setState(() => _thinking = true);
+          }
+        },
+      )) {
         if (!mounted || _request != current || token != _lookupId) return;
         buffer.write(delta);
         final updated = List<AiMessage>.of(_messages);
         if (assistantIndex < updated.length) {
           updated[assistantIndex] = AiMessage.assistant(buffer.toString());
         }
-        setState(() => _messages = updated);
-        _scrollIfNearBottom();
+        setState(() {
+          _messages = updated;
+          _thinking = false;
+        });
       }
 
       if (!mounted || _request != current || token != _lookupId) return;
@@ -340,6 +369,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       setState(() {
         _messages = finished;
         _streaming = false;
+        _thinking = false;
       });
       _saveToCacheIfPossible(finished);
     } catch (err) {
@@ -354,6 +384,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       setState(() {
         _messages = cleaned;
         _streaming = false;
+        _thinking = false;
         _error = err;
       });
     }
@@ -377,9 +408,17 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             service: service,
             model: model,
             prompt: _initialPrompt,
+            options: widget.config.cacheOptionsSignature,
             messages: messages,
           ),
     );
+  }
+
+  void _scrollToTopSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.jumpTo(0);
+    });
   }
 
   void _scrollToBottomSoon() {
@@ -387,17 +426,6 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       if (!mounted || !_scrollController.hasClients) return;
       _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
     });
-  }
-
-  void _scrollIfNearBottom() {
-    if (!_scrollController.hasClients) return;
-    final pos = _scrollController.position;
-    if (pos.maxScrollExtent - pos.pixels < 120) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      });
-    }
   }
 
   void _copyText(String text) {
@@ -415,16 +443,65 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   }
 
   String _errorMessage(Strings s, Object err) => switch (err) {
-    ApiStatus(:final code) => "HTTP $code",
+    ApiStatus(:final summary) => summary,
     AiFailure.setup => s.apiSetup,
     AiFailure.network => s.apiNetwork,
     AiFailure.response => s.apiResponse,
     _ => s.apiStorage,
   };
 
-  MarkdownStyleSheet _markdownStyle(Palette p) {
+  bool _isMobile(BuildContext context) => switch (Theme.of(context).platform) {
+    TargetPlatform.android ||
+    TargetPlatform.iOS ||
+    TargetPlatform.fuchsia => true,
+    _ => false,
+  };
+
+  int _fontStep(BuildContext context) =>
+      _isMobile(context) ? mobileApiFontSizeStep : desktopApiFontSizeStep;
+
+  void _stepFontSize(int delta) {
+    final mobile = _isMobile(context);
+    final current = ref
+        .read(settingsProvider)
+        .effectiveApiFontSize(mobile: mobile);
+    final next = (current + delta).clamp(minApiFontSize, maxApiFontSize);
+    if (next == current) return;
+    final defaultSize = mobile
+        ? defaultMobileApiFontSize
+        : defaultDesktopApiFontSize;
+    unawaited(
+      ref
+          .read(settingsProvider.notifier)
+          .change((s) => s.withApiFontSize(next == defaultSize ? null : next)),
+    );
+  }
+
+  void _resetFontSize() {
+    if (ref.read(settingsProvider).apiFontSize == null) return;
+    unawaited(
+      ref
+          .read(settingsProvider.notifier)
+          .change((s) => s.withApiFontSize(null)),
+    );
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (!HardwareKeyboard.instance.isControlPressed) return;
+    if (event.scrollDelta.dy == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (signal) {
+      final scroll = signal as PointerScrollEvent;
+      final step = _fontStep(context);
+      _stepFontSize(scroll.scrollDelta.dy < 0 ? step : -step);
+    });
+  }
+
+  MarkdownStyleSheet _markdownStyle(Palette p, int bodySize) {
+    final base = bodySize.toDouble();
+    final codeSize = math.max(12, bodySize - 2).toDouble();
     final body = TextStyle(
-      fontSize: 14,
+      fontSize: base,
       height: 1.65,
       color: p.ink,
       fontFamilyFallback: bodyFonts,
@@ -438,15 +515,15 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     return MarkdownStyleSheet(
       p: body,
       pPadding: const EdgeInsets.only(bottom: 8),
-      h1: heading.copyWith(fontSize: 20, height: 1.35),
+      h1: heading.copyWith(fontSize: base + 6, height: 1.35),
       h1Padding: const EdgeInsets.only(top: 10, bottom: 6),
-      h2: heading.copyWith(fontSize: 18, height: 1.4),
+      h2: heading.copyWith(fontSize: base + 4, height: 1.4),
       h2Padding: const EdgeInsets.only(top: 10, bottom: 6),
-      h3: heading.copyWith(fontSize: 16, height: 1.45),
+      h3: heading.copyWith(fontSize: base + 2, height: 1.45),
       h3Padding: const EdgeInsets.only(top: 8, bottom: 4),
-      h4: heading.copyWith(fontSize: 14, height: 1.5),
-      h5: heading.copyWith(fontSize: 14, height: 1.5),
-      h6: heading.copyWith(fontSize: 14, height: 1.5, color: p.inkSoft),
+      h4: heading.copyWith(fontSize: base, height: 1.5),
+      h5: heading.copyWith(fontSize: base, height: 1.5),
+      h6: heading.copyWith(fontSize: base, height: 1.5, color: p.inkSoft),
       em: body.copyWith(fontStyle: FontStyle.italic),
       strong: body.copyWith(fontWeight: FontWeight.w600),
       del: body.copyWith(decoration: TextDecoration.lineThrough),
@@ -456,7 +533,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         decorationColor: const Color(0xFF2277CC),
       ),
       code: TextStyle(
-        fontSize: 12,
+        fontSize: codeSize,
         height: 1.5,
         color: p.ink,
         backgroundColor: p.raised,
@@ -478,8 +555,8 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       listBullet: body.copyWith(color: p.inkSoft),
       listIndent: 20,
       blockSpacing: 8,
-      tableHead: body.copyWith(fontWeight: FontWeight.w600, fontSize: 14),
-      tableBody: body.copyWith(fontSize: 14),
+      tableHead: body.copyWith(fontWeight: FontWeight.w600, fontSize: base),
+      tableBody: body.copyWith(fontSize: base),
       tableBorder: TableBorder.all(color: p.line, width: 1),
       tableHeadCellsDecoration: BoxDecoration(color: p.raised),
       tableCellsPadding: const EdgeInsets.symmetric(
@@ -623,6 +700,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     Palette palette,
     int index,
     AiMessage message,
+    int bodySize,
   ) {
     if (_editingIndex == index) {
       return _buildInlineEditor(s, palette, index);
@@ -645,7 +723,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
                 child: Text(
                   message.content,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: bodySize.toDouble(),
                     height: 1.55,
                     color: palette.ink,
                   ),
@@ -682,15 +760,23 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   ) {
     final isActiveStream = _streaming && index == _messages.length - 1;
     if (isActiveStream && message.content.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
-            SizedBox(
+            const SizedBox(
               width: 16,
               height: 16,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
+            if (_thinking) ...[
+              const SizedBox(width: 8),
+              Text(
+                s.apiThinking,
+                key: const ValueKey("apiThinkingIndicator"),
+                style: TextStyle(fontSize: 12, color: palette.inkSoft),
+              ),
+            ],
           ],
         ),
       );
@@ -749,11 +835,19 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     );
   }
 
-  Widget _buildTopBar(Strings s, Palette palette) {
+  Widget _buildTopBar(
+    Strings s,
+    Palette palette,
+    int fontSize,
+    int defaultFontSize,
+  ) {
     final modelLabel = (_resolved?.model ?? widget.config.model).trim();
     final hasExtraTurns =
         _messages.length > 2 ||
         (_messages.isNotEmpty && _messages.first.content != _initialPrompt);
+    final zoomPct = (fontSize * 100 / defaultFontSize).round();
+    final canZoomOut = fontSize > minApiFontSize;
+    final canZoomIn = fontSize < maxApiFontSize;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
       child: Row(
@@ -788,6 +882,61 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             )
           else
             const Spacer(),
+          IconButton(
+            key: const ValueKey("apiZoomOut"),
+            tooltip: s.apiZoomOut,
+            onPressed: canZoomOut
+                ? () => _stepFontSize(-_fontStep(context))
+                : null,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 28),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.remove,
+              size: 14,
+              color: canZoomOut
+                  ? palette.inkSoft
+                  : palette.inkSoft.withValues(alpha: 0.35),
+            ),
+          ),
+          Tooltip(
+            message: s.apiZoomReset,
+            child: InkWell(
+              key: const ValueKey("apiZoomReset"),
+              borderRadius: BorderRadius.circular(6),
+              onTap: fontSize == defaultFontSize ? null : _resetFontSize,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Text(
+                  "$zoomPct%",
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: fontSize == defaultFontSize
+                        ? palette.inkSoft
+                        : palette.ink,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey("apiZoomIn"),
+            tooltip: s.apiZoomIn,
+            onPressed: canZoomIn
+                ? () => _stepFontSize(_fontStep(context))
+                : null,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 26, height: 28),
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.add,
+              size: 14,
+              color: canZoomIn
+                  ? palette.inkSoft
+                  : palette.inkSoft.withValues(alpha: 0.35),
+            ),
+          ),
+          const SizedBox(width: 4),
           if (hasExtraTurns)
             TextButton(
               key: const ValueKey("apiResetChat"),
@@ -884,6 +1033,13 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final palette = Palette.of(context);
+    final mobile = _isMobile(context);
+    final defaultFontSize = mobile
+        ? defaultMobileApiFontSize
+        : defaultDesktopApiFontSize;
+    final fontSize = ref.watch(
+      settingsProvider.select((v) => v.effectiveApiFontSize(mobile: mobile)),
+    );
     final hasAssistantContent = _messages.any(
       (m) => m.isAssistant && m.content.trim().isNotEmpty,
     );
@@ -894,8 +1050,25 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         color: palette.apiCanvas,
         child: Column(
           children: [
-            _buildTopBar(s, palette),
-            const Expanded(child: Center(child: CircularProgressIndicator())),
+            _buildTopBar(s, palette, fontSize, defaultFontSize),
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    if (_thinking) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        s.apiThinking,
+                        key: const ValueKey("apiThinkingIndicator"),
+                        style: TextStyle(fontSize: 12, color: palette.inkSoft),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             _buildComposer(s, palette),
           ],
         ),
@@ -946,86 +1119,122 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       );
     }
 
-    final mdStyle = _markdownStyle(palette);
-    return ColoredBox(
-      color: palette.apiCanvas,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildTopBar(s, palette),
-          Expanded(
-            child: ListView(
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 860),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < _messages.length; i++) ...[
-                          if (i == 0 && _messages[i].isUser)
-                            _buildInitialPromptHeader(s, palette, _messages[i])
-                          else if (_messages[i].isUser)
-                            _buildFollowUpUserMessage(
-                              s,
-                              palette,
-                              i,
-                              _messages[i],
-                            )
-                          else
-                            _buildAssistantMessage(
-                              s,
-                              palette,
-                              mdStyle,
-                              i,
-                              _messages[i],
-                            ),
-                        ],
-                        if (_error != null)
-                          Container(
-                            key: const ValueKey("apiInlineError"),
-                            margin: const EdgeInsets.only(top: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: palette.raised,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: palette.line),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  size: 16,
-                                  color: Theme.of(context).colorScheme.error,
+    final mdStyle = _markdownStyle(palette, fontSize);
+    final step = _fontStep(context);
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
+            _stepFontSize(step),
+        const SingleActivator(LogicalKeyboardKey.add, control: true): () =>
+            _stepFontSize(step),
+        const SingleActivator(
+          LogicalKeyboardKey.numpadAdd,
+          control: true,
+        ): () =>
+            _stepFontSize(step),
+        const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
+            _stepFontSize(-step),
+        const SingleActivator(
+          LogicalKeyboardKey.numpadSubtract,
+          control: true,
+        ): () =>
+            _stepFontSize(-step),
+        const SingleActivator(LogicalKeyboardKey.digit0, control: true):
+            _resetFontSize,
+        const SingleActivator(LogicalKeyboardKey.numpad0, control: true):
+            _resetFontSize,
+      },
+      child: ColoredBox(
+        color: palette.apiCanvas,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildTopBar(s, palette, fontSize, defaultFontSize),
+            Expanded(
+              child: ListView(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                children: [
+                  Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerSignal: _handlePointerSignal,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 860),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < _messages.length; i++) ...[
+                              if (i == 0 && _messages[i].isUser)
+                                _buildInitialPromptHeader(
+                                  s,
+                                  palette,
+                                  _messages[i],
+                                )
+                              else if (_messages[i].isUser)
+                                _buildFollowUpUserMessage(
+                                  s,
+                                  palette,
+                                  i,
+                                  _messages[i],
+                                  fontSize,
+                                )
+                              else
+                                _buildAssistantMessage(
+                                  s,
+                                  palette,
+                                  mdStyle,
+                                  i,
+                                  _messages[i],
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _errorMessage(s, _error!),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: palette.ink,
+                            ],
+                            if (_error != null)
+                              Container(
+                                key: const ValueKey("apiInlineError"),
+                                margin: const EdgeInsets.only(top: 10),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: palette.raised,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: palette.line),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.error_outline,
+                                      size: 16,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
                                     ),
-                                  ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _errorMessage(s, _error!),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: palette.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _regenerateLatest,
+                                      child: Text(s.tryAgain),
+                                    ),
+                                  ],
                                 ),
-                                TextButton(
-                                  onPressed: _regenerateLatest,
-                                  child: Text(s.tryAgain),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          _buildComposer(s, palette),
-        ],
+            _buildComposer(s, palette),
+          ],
+        ),
       ),
     );
   }

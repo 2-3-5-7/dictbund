@@ -85,6 +85,20 @@ class Strings {
   final String apiEditSend;
   final String apiResetChat;
   final String apiFirstPrompt;
+  final String apiReasoning;
+  final String apiReasoningHelp;
+  final String apiReasoningAuto;
+  final String apiReasoningOff;
+  final String apiReasoningLow;
+  final String apiReasoningMedium;
+  final String apiReasoningHigh;
+  final String apiExtraParams;
+  final String apiExtraParamsHelp;
+  final String apiExtraParamsInvalid;
+  final String apiThinking;
+  final String apiZoomOut;
+  final String apiZoomIn;
+  final String apiZoomReset;
   final String tryAgain;
   final String chooseMdx;
   final String chooseMdd;
@@ -112,7 +126,6 @@ class Strings {
   final String promptHelp;
   final String sentencePrompt;
   final String sentencePromptHelp;
-  final String richEditor;
   final String css;
   final String cssPreview;
   final String cssRulesTab;
@@ -131,6 +144,8 @@ class Strings {
   final String webRemoteDebugOff;
   final String Function(int port) webRemoteDebugActive;
   final String webRemoteDebugRestart;
+  final String webRemoteDebugAndroidOff;
+  final String webRemoteDebugAndroidActive;
   final String shortcutsSection;
   final String summonHotkeyTitle;
   final String summonHotkeyUnset;
@@ -250,6 +265,7 @@ class Strings {
   final String Function(String ref) githubPullConfirmTitle;
   final String githubPullConfirmNote;
   final String Function(String shortSha) githubPushDone;
+  final String githubPushUpToDate;
   final String githubPullDone;
   final String githubRestoredHint;
   final String githubErrConfig;
@@ -338,6 +354,20 @@ class Strings {
     required this.apiEditSend,
     required this.apiResetChat,
     required this.apiFirstPrompt,
+    required this.apiReasoning,
+    required this.apiReasoningHelp,
+    required this.apiReasoningAuto,
+    required this.apiReasoningOff,
+    required this.apiReasoningLow,
+    required this.apiReasoningMedium,
+    required this.apiReasoningHigh,
+    required this.apiExtraParams,
+    required this.apiExtraParamsHelp,
+    required this.apiExtraParamsInvalid,
+    required this.apiThinking,
+    required this.apiZoomOut,
+    required this.apiZoomIn,
+    required this.apiZoomReset,
     required this.tryAgain,
     required this.chooseMdx,
     required this.chooseMdd,
@@ -365,7 +395,6 @@ class Strings {
     required this.promptHelp,
     required this.sentencePrompt,
     required this.sentencePromptHelp,
-    required this.richEditor,
     required this.css,
     required this.cssPreview,
     required this.cssRulesTab,
@@ -384,6 +413,8 @@ class Strings {
     required this.webRemoteDebugOff,
     required this.webRemoteDebugActive,
     required this.webRemoteDebugRestart,
+    required this.webRemoteDebugAndroidOff,
+    required this.webRemoteDebugAndroidActive,
     required this.shortcutsSection,
     required this.summonHotkeyTitle,
     required this.summonHotkeyUnset,
@@ -503,6 +534,7 @@ class Strings {
     required this.githubPullConfirmTitle,
     required this.githubPullConfirmNote,
     required this.githubPushDone,
+    required this.githubPushUpToDate,
     required this.githubPullDone,
     required this.githubRestoredHint,
     required this.githubErrConfig,
@@ -596,6 +628,20 @@ class Strings {
     apiEditSend: "保存并重发",
     apiResetChat: "重置对话",
     apiFirstPrompt: "首轮提示词",
+    apiReasoning: "推理强度",
+    apiReasoningHelp: "按服务商自动映射（OpenRouter / DeepSeek / 兼容接口）；默认则不传此参数",
+    apiReasoningAuto: "默认",
+    apiReasoningOff: "关闭",
+    apiReasoningLow: "低",
+    apiReasoningMedium: "中",
+    apiReasoningHigh: "高",
+    apiExtraParams: "附加请求参数（JSON，可选）",
+    apiExtraParamsHelp: '如 {"provider": {"sort": "latency"}} 或 {"temperature": 0.3}，合并进请求体且优先于上方推理强度',
+    apiExtraParamsInvalid: "请输入合法的 JSON 对象（以 { 开头、} 结尾）",
+    apiThinking: "思考中…",
+    apiZoomOut: "缩小字号",
+    apiZoomIn: "放大字号",
+    apiZoomReset: "恢复默认字号",
     tryAgain: "重试",
     chooseMdx: "选择 MDX 词典",
     chooseMdd: "添加 MDD 资源（可选）",
@@ -623,7 +669,6 @@ class Strings {
     promptHelp: "用 <word> 代表要查的内容。需要指定回复语言时，直接写在模板里",
     sentencePrompt: "句子用的问题模板",
     sentencePromptHelp: "查整句时用这个；留空就用上面那个",
-    richEditor: "富文本输入框",
     css: "页面样式（CSS）",
     cssPreview: "实时预览 CSS",
     cssRulesTab: "规则排查",
@@ -642,6 +687,8 @@ class Strings {
     webRemoteDebugOff: "开启后暴露本机 CDP 端口 9222，供 Chrome DevTools 或 AI 实时调试网页",
     webRemoteDebugActive: (port) => "已开启 · 本机端口 127.0.0.1:$port",
     webRemoteDebugRestart: "重启 DictBund 后生效（127.0.0.1:9222）",
+    webRemoteDebugAndroidOff: "开启后支持通过 USB / 局域网 ADB 调试网页（实时生效）",
+    webRemoteDebugAndroidActive: "已开启 · 可通过 ADB / chrome://inspect 实时调试",
     shortcutsSection: "快捷查词",
     summonHotkeyTitle: "唤起查词窗口",
     summonHotkeyUnset: "未设置",
@@ -761,6 +808,7 @@ class Strings {
     githubPullConfirmTitle: (ref) => "拉取 $ref 并覆盖本地？",
     githubPullConfirmNote: "拉取后会直接覆盖本地对应数据。",
     githubPushDone: (sha) => "已推送到 GitHub（$sha）",
+    githubPushUpToDate: "云端已是最新，无需重复推送",
     githubPullDone: "已拉取并覆盖本地数据",
     githubRestoredHint: "已还原该历史版本到本地。确认无误后，点一次「推送到 GitHub」即可将它发布为最新提交。",
     githubErrConfig: "请先填写正确的仓库名（用户名/仓库名）和 Token。",
@@ -856,6 +904,20 @@ class Strings {
     apiEditSend: "Save & resend",
     apiResetChat: "Reset chat",
     apiFirstPrompt: "Initial prompt",
+    apiReasoning: "Reasoning effort",
+    apiReasoningHelp: "Mapped per provider (OpenRouter, DeepSeek, OpenAI-compatible); Default omits it",
+    apiReasoningAuto: "Default",
+    apiReasoningOff: "Off",
+    apiReasoningLow: "Low",
+    apiReasoningMedium: "Medium",
+    apiReasoningHigh: "High",
+    apiExtraParams: "Extra request JSON (optional)",
+    apiExtraParamsHelp: 'e.g. {"provider": {"sort": "latency"}} or {"temperature": 0.3}; merged into the request body',
+    apiExtraParamsInvalid: "Enter a valid JSON object (e.g. {...})",
+    apiThinking: "Thinking…",
+    apiZoomOut: "Decrease text size",
+    apiZoomIn: "Increase text size",
+    apiZoomReset: "Reset text size",
     tryAgain: "Retry",
     chooseMdx: "Choose MDX file",
     chooseMdd: "Add MDD resources (optional)",
@@ -885,7 +947,6 @@ class Strings {
     promptHelp: "Use <word> for the lookup text. Specify the reply language in the prompt if needed.",
     sentencePrompt: "Question for sentences",
     sentencePromptHelp: "Used for whole sentences; empty uses the one above",
-    richEditor: "Rich text input box",
     css: "Page style (CSS)",
     cssPreview: "Preview CSS",
     cssRulesTab: "Rules",
@@ -904,6 +965,9 @@ class Strings {
     webRemoteDebugOff: "Expose localhost CDP port 9222 for Chrome DevTools or AI live DOM inspection",
     webRemoteDebugActive: (port) => "Active on 127.0.0.1:$port",
     webRemoteDebugRestart: "Restart DictBund to apply (127.0.0.1:9222)",
+    webRemoteDebugAndroidOff: "Allow live WebView inspection over USB or Wi-Fi ADB (takes effect immediately)",
+    webRemoteDebugAndroidActive:
+        "Active · ready for ADB / chrome://inspect live debugging",
     shortcutsSection: "Quick lookup",
     summonHotkeyTitle: "Summon lookup window",
     summonHotkeyUnset: "Not set",
@@ -1032,6 +1096,7 @@ class Strings {
     githubPullConfirmNote:
         "Local data will be overwritten with the selected version.",
     githubPushDone: (sha) => "Pushed to GitHub ($sha)",
+    githubPushUpToDate: "Already up to date on GitHub",
     githubPullDone: "Pulled and overwritten local data",
     githubRestoredHint: "Restored to local. Once verified, press Push to publish it as the new latest commit.",
     githubErrConfig: "Enter a valid repository (owner/repo) and token first.",

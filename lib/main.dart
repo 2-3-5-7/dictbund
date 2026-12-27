@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:dictbund/app.dart";
 import "package:dictbund/data/api_cache_store.dart";
+import "package:dictbund/data/app_log.dart";
 import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
@@ -35,7 +36,10 @@ int? _resolveRemoteDebugPort(List<String> args, AppSettings settings) {
 }
 
 Future<void> main(List<String> args) async {
+  final startWatch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  final directory = await getApplicationSupportDirectory();
+  await AppLog.instance.initialize(directory);
   final data = await rootBundle.load("assets/languages.json.gz");
   final detector = await compute(
     LanguageDetector.fromBytes,
@@ -51,7 +55,6 @@ Future<void> main(List<String> args) async {
     ], await rootBundle.loadString("assets/lemmas/NOTICE.txt"));
     yield LicenseEntryWithLineBreaks(["wordfreq"], detector.notice);
   });
-  final directory = await getApplicationSupportDirectory();
   final libraryStore = FileLibraryStore.inDirectory(directory);
   final settingsStore = FileSettingsStore.inDirectory(directory);
   final historyStore = FileHistoryStore.inDirectory(directory);
@@ -59,6 +62,7 @@ Future<void> main(List<String> args) async {
   final library = await libraryStore.load();
   final settings = await settingsStore.load();
   configureWindowsRemoteDebugPort(_resolveRemoteDebugPort(args, settings));
+  await configureAndroidRemoteDebug(settings.webRemoteDebug);
   final androidInit = await AndroidBridge.instance.initialize();
   final startupLookup = androidInit.text.isNotEmpty
       ? androidInit.text
@@ -67,6 +71,12 @@ Future<void> main(List<String> args) async {
   unawaited(DesktopHotkeys.instance.apply(settings));
   final history = await historyStore.load();
   final apiCache = await apiCacheStore.load();
+  AppLog.instance.info(
+    "app",
+    "Ready in ${startWatch.elapsedMilliseconds}ms "
+        "(dicts=${library.dictionaries.length}, presets=${library.presets.length}, "
+        "history=${history.length}, apiCache=${apiCache.length})",
+  );
   runApp(
     ProviderScope(
       overrides: [

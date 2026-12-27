@@ -92,6 +92,15 @@ void configureWindowsRemoteDebugPort(int? port) {
       : null;
 }
 
+/// Enables or disables Android WebView remote debugging (`chrome://inspect` /
+/// `adb forward` CDP). Takes effect immediately at runtime without restart.
+Future<void> configureAndroidRemoteDebug(bool enabled) async {
+  if (kIsWeb || !Platform.isAndroid) return;
+  try {
+    await InAppWebViewController.setWebContentsDebuggingEnabled(enabled);
+  } catch (_) {}
+}
+
 Future<WebViewEnvironment>? _windowsEnvironment;
 
 /// The one WebView2 environment of the app, so every web dictionary
@@ -353,7 +362,22 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
             source: webDictionaryStyleScript(compactCss, id: "dictbund-css"),
           );
         }
-        if (mounted && _config.isChat) await _fill(controller);
+        if (mounted && _config.isChat) {
+          if (_fillStartedFor == _chatToken &&
+              _chatStatus != ChatStatus.sent &&
+              _chatStatus != ChatStatus.noInput) {
+            // If the chat site itself reloaded mid-load (wiping our injected
+            // helper before submission completed), restart fill/send cleanly.
+            final alive = await controller.evaluateJavascript(
+              source: "Boolean(window.__dictbundChat)",
+            );
+            if (alive != true && alive != "true") {
+              _fillStartedFor = -1;
+              _sendStartedFor = -1;
+            }
+          }
+          if (mounted) await _fill(controller);
+        }
       },
     );
   }

@@ -27,10 +27,13 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
   late final TextEditingController _modelController = TextEditingController(
     text: widget.value.model,
   );
+  late final TextEditingController _extraParamsController =
+      TextEditingController(text: widget.value.extraParams);
   AiRequest? _activeFetch;
   AiRequest? _activeTest;
   bool _fetchingModels = false;
   bool _testing = false;
+  bool _extraParamsInvalid = false;
   String? _fetchError;
   ({bool ok, String text})? _testResult;
 
@@ -47,6 +50,15 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
         selection: TextSelection.collapsed(offset: widget.value.model.length),
       );
     }
+    if (!_extraParamsInvalid &&
+        widget.value.extraParams != _extraParamsController.text) {
+      _extraParamsController.value = TextEditingValue(
+        text: widget.value.extraParams,
+        selection: TextSelection.collapsed(
+          offset: widget.value.extraParams.length,
+        ),
+      );
+    }
     if (widget.value.provider != oldWidget.value.provider) {
       _fetchError = null;
       _testResult = null;
@@ -58,6 +70,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     _activeFetch?.close();
     _activeTest?.close();
     _modelController.dispose();
+    _extraParamsController.dispose();
     super.dispose();
   }
 
@@ -118,7 +131,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
       return models;
     } on ApiStatus catch (e) {
       if (!mounted || _activeFetch != req) return null;
-      setState(() => _fetchError = s.apiTestFailed("HTTP ${e.code}"));
+      setState(() => _fetchError = s.apiTestFailed(e.summary));
       return null;
     } on AiFailure catch (f) {
       if (!mounted || _activeFetch != req) return null;
@@ -177,6 +190,14 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
       setState(() => _testResult = (ok: false, text: s.apiModelMissing));
       return;
     }
+    final parsedExtra = parseApiExtraParams(_extraParamsController.text);
+    if (parsedExtra == null) {
+      setState(() {
+        _extraParamsInvalid = true;
+        _testResult = (ok: false, text: s.apiExtraParamsInvalid);
+      });
+      return;
+    }
     final resolved = await _loadValidProfile(s);
     if (!mounted) return;
     if (resolved == null) {
@@ -196,6 +217,8 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
         service: resolved.service,
         profile: resolved.profile,
         model: model,
+        reasoningEffort: normalizeReasoningEffort(widget.value.reasoningEffort),
+        extraParams: parsedExtra,
       ), "Reply with OK.");
       if (!mounted || _activeTest != req) return;
       final compact = raw.replaceAll(RegExp(r"\s+"), " ").trim();
@@ -211,7 +234,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     } on ApiStatus catch (e) {
       if (!mounted || _activeTest != req) return;
       setState(() {
-        _testResult = (ok: false, text: s.apiTestFailed("HTTP ${e.code}"));
+        _testResult = (ok: false, text: s.apiTestFailed(e.summary));
       });
     } on AiFailure catch (f) {
       if (!mounted || _activeTest != req) return;
@@ -326,6 +349,46 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
               ),
             ),
           ),
+        const SizedBox(height: 18),
+        Text(
+          s.apiReasoning,
+          style: TextStyle(fontSize: 14, color: palette.ink),
+        ),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          key: const ValueKey("apiReasoningField"),
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 6),
+            ),
+          ),
+          segments: [
+            ButtonSegment(value: "", label: Text(s.apiReasoningAuto)),
+            ButtonSegment(value: "off", label: Text(s.apiReasoningOff)),
+            ButtonSegment(value: "low", label: Text(s.apiReasoningLow)),
+            ButtonSegment(value: "medium", label: Text(s.apiReasoningMedium)),
+            ButtonSegment(value: "high", label: Text(s.apiReasoningHigh)),
+          ],
+          selected: {normalizeReasoningEffort(widget.value.reasoningEffort)},
+          onSelectionChanged: (selection) {
+            if (selection.isEmpty) return;
+            if (_testResult != null) setState(() => _testResult = null);
+            widget.onChanged(
+              widget.value.copyWith(
+                provider: provider,
+                reasoningEffort: selection.first,
+              ),
+            );
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            s.apiReasoningHelp,
+            style: TextStyle(fontSize: 12, color: palette.inkSoft),
+          ),
+        ),
         const SizedBox(height: 20),
         TextFormField(
           initialValue: widget.value.prompt,
@@ -354,6 +417,43 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
           onChanged: (v) => widget.onChanged(
             widget.value.copyWith(provider: provider, translationPrompt: v),
           ),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          key: const ValueKey("apiExtraParamsField"),
+          controller: _extraParamsController,
+          autocorrect: false,
+          minLines: 2,
+          maxLines: 6,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.5,
+            color: palette.ink,
+            fontFamily: "Consolas",
+            fontFamilyFallback: const ["JetBrains Mono", "monospace"],
+          ),
+          decoration: InputDecoration(
+            labelText: s.apiExtraParams,
+            hintText: '{"provider": {"sort": "latency"}}',
+            helperText: s.apiExtraParamsHelp,
+            helperMaxLines: 3,
+            errorText: _extraParamsInvalid ? s.apiExtraParamsInvalid : null,
+          ),
+          onChanged: (v) {
+            final parsed = parseApiExtraParams(v);
+            final invalid = parsed == null;
+            if (invalid != _extraParamsInvalid || _testResult != null) {
+              setState(() {
+                _extraParamsInvalid = invalid;
+                _testResult = null;
+              });
+            }
+            if (!invalid) {
+              widget.onChanged(
+                widget.value.copyWith(provider: provider, extraParams: v),
+              );
+            }
+          },
         ),
         const SizedBox(height: 20),
         OutlinedButton(
@@ -393,10 +493,8 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
+                  child: SelectableText(
                     res.text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       color: res.ok
@@ -454,9 +552,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
       setState(() => _models = fresh);
     } on ApiStatus catch (e) {
       if (!mounted) return;
-      setState(
-        () => _error = Strings.of(context).apiTestFailed("HTTP ${e.code}"),
-      );
+      setState(() => _error = Strings.of(context).apiTestFailed(e.summary));
     } catch (_) {
       if (!mounted) return;
       final s = Strings.of(context);

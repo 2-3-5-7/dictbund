@@ -8,6 +8,17 @@ import "package:dictbund/web/preload_window.dart";
 import "package:path/path.dart" as p;
 
 const defaultSummonHotkey = "Alt+F1";
+const defaultDesktopApiFontSize = 16;
+const defaultMobileApiFontSize = 15;
+const minApiFontSize = 12;
+const maxApiFontSize = 24;
+const desktopApiFontSizeStep = 2;
+const mobileApiFontSizeStep = 1;
+
+int? _normalizeApiFontSize(int? value) {
+  if (value == null) return null;
+  return value.clamp(minApiFontSize, maxApiFontSize);
+}
 
 class AppSettings {
   /// Null fits the current preset automatically.
@@ -35,6 +46,10 @@ class AppSettings {
   /// Device-local directories recursively scanned for offline MDX/MDD files.
   final List<String> localDictionaryFolders;
 
+  /// Device-local AI API result body font size in logical pixels (`12..24`,
+  /// even integers). Null uses the device default (16 on desktop, 14 on mobile).
+  final int? apiFontSize;
+
   const AppSettings({
     this.dictionaryWidth,
     this.webPreloadLimit,
@@ -43,14 +58,20 @@ class AppSettings {
     this.doubleCtrlCLookup = true,
     this.altDoubleClickLookup = true,
     this.localDictionaryFolders = const [],
+    this.apiFontSize,
   });
 
   int effectiveWebPreloadLimit({required bool mobile}) =>
       webPreloadLimit ??
       (mobile ? defaultMobileWebPreloadLimit : defaultDesktopWebPreloadLimit);
 
+  int effectiveApiFontSize({required bool mobile}) =>
+      apiFontSize ??
+      (mobile ? defaultMobileApiFontSize : defaultDesktopApiFontSize);
+
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     final rawLimit = (json["webPreloadLimit"] as num?)?.toInt();
+    final rawApiFont = (json["apiFontSize"] as num?)?.toInt();
     return AppSettings(
       dictionaryWidth: (json["dictionaryWidth"] as num?)?.toDouble(),
       webPreloadLimit: rawLimit != null && rawLimit >= 0 ? rawLimit : null,
@@ -64,6 +85,7 @@ class AppSettings {
         for (final item in json["localDictionaryFolders"] as List? ?? const [])
           if (item is String && item.trim().isNotEmpty) item.trim(),
       ],
+      apiFontSize: _normalizeApiFontSize(rawApiFont),
     );
   }
 
@@ -76,6 +98,7 @@ class AppSettings {
     if (!altDoubleClickLookup) "altDoubleClickLookup": false,
     if (localDictionaryFolders.isNotEmpty)
       "localDictionaryFolders": localDictionaryFolders,
+    if (apiFontSize != null) "apiFontSize": apiFontSize,
   };
 
   AppSettings copyWith({
@@ -86,6 +109,7 @@ class AppSettings {
     bool? doubleCtrlCLookup,
     bool? altDoubleClickLookup,
     List<String>? localDictionaryFolders,
+    int? Function()? apiFontSize,
   }) => AppSettings(
     dictionaryWidth: dictionaryWidth != null
         ? dictionaryWidth()
@@ -99,10 +123,14 @@ class AppSettings {
     altDoubleClickLookup: altDoubleClickLookup ?? this.altDoubleClickLookup,
     localDictionaryFolders:
         localDictionaryFolders ?? this.localDictionaryFolders,
+    apiFontSize: apiFontSize != null ? apiFontSize() : this.apiFontSize,
   );
 
   AppSettings withLocalDictionaryFolders(List<String> folders) =>
       copyWith(localDictionaryFolders: List<String>.unmodifiable(folders));
+
+  AppSettings withApiFontSize(int? size) =>
+      copyWith(apiFontSize: () => _normalizeApiFontSize(size));
 
   AppSettings withDictionaryWidth(double? width) =>
       copyWith(dictionaryWidth: () => width);

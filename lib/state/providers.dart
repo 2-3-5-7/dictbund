@@ -127,6 +127,7 @@ class ApiCacheNotifier extends Notifier<ApiCache> {
     required String service,
     required String model,
     required String prompt,
+    String options = "",
     String? response,
     List<AiMessage>? messages,
   }) {
@@ -138,6 +139,7 @@ class ApiCacheNotifier extends Notifier<ApiCache> {
         service: service,
         model: model,
         prompt: prompt,
+        options: options,
         response: response,
         messages: messages,
         protectedQueries: protected,

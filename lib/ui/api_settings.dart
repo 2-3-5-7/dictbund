@@ -229,7 +229,7 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
     } on ApiStatus catch (e) {
       if (!mounted || _activeTest != req) return;
       setState(() {
-        _testResult = (ok: false, text: s.apiTestFailed("HTTP ${e.code}"));
+        _testResult = (ok: false, text: s.apiTestFailed(e.summary));
       });
     } on AiFailure catch (f) {
       if (!mounted || _activeTest != req) return;

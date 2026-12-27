@@ -65,7 +65,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     text: _old?.chat?.translationPrompt,
   );
   late final _css = CssCodeEditingController(text: _old?.css);
-  late bool _richEditor = _old?.chat?.richEditor ?? false;
+  late final bool _richEditor = _old?.chat?.richEditor ?? false;
   late bool _adBlock = _old?.adBlock ?? true;
   String? _nameError;
   String? _urlError;
@@ -545,9 +545,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                         s.submitSelector,
                         help: s.submitSelectorHelp,
                       ),
-                      _switch(s.richEditor, null, _richEditor, (v) {
-                        _richEditor = v;
-                      }),
                     ],
                     _switch(
                       s.adBlock,
