@@ -456,9 +456,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text("2-3-5-7/dictbund-sync"), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey("githubRepoField")),
-      "2-3-5-7/dictbund-sync",
+      "someone/other-repo",
     );
     await tester.enterText(
       find.byKey(const ValueKey("githubTokenField")),
@@ -467,7 +468,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    expect(configStore.config.repo, "2-3-5-7/dictbund-sync");
+    expect(configStore.config.repo, "someone/other-repo");
     expect(configStore.config.branch, "main");
     expect(configStore.config.token, "github_pat_demo");
   });

@@ -8,11 +8,13 @@ import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library_store.dart";
+import "package:dictbund/data/sync_record.dart";
 import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
+import "package:dictbund/state/sync_state.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart" show rootBundle;
@@ -59,6 +61,7 @@ Future<void> main(List<String> args) async {
   final settingsStore = FileSettingsStore.inDirectory(directory);
   final historyStore = FileHistoryStore.inDirectory(directory);
   final apiCacheStore = FileApiCacheStore.inDirectory(directory);
+  final syncRecordStore = FileSyncRecordStore.inDirectory(directory);
   final library = await libraryStore.load();
   final settings = await settingsStore.load();
   configureWindowsRemoteDebugPort(_resolveRemoteDebugPort(args, settings));
@@ -71,6 +74,7 @@ Future<void> main(List<String> args) async {
   unawaited(DesktopHotkeys.instance.apply(settings));
   final history = await historyStore.load();
   final apiCache = await apiCacheStore.load();
+  final syncRecord = await syncRecordStore.load();
   AppLog.instance.info(
     "app",
     "Ready in ${startWatch.elapsedMilliseconds}ms "
@@ -89,6 +93,8 @@ Future<void> main(List<String> args) async {
         initialHistoryProvider.overrideWithValue(history),
         apiCacheStoreProvider.overrideWithValue(apiCacheStore),
         initialApiCacheProvider.overrideWithValue(apiCache),
+        syncRecordStoreProvider.overrideWithValue(syncRecordStore),
+        initialSyncRecordProvider.overrideWithValue(syncRecord),
       ],
       child: DictBundApp(popupMode: androidInit.popup),
     ),

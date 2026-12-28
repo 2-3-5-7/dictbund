@@ -6,6 +6,7 @@ import "package:dictbund/mdx/mdx_cache.dart";
 import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
+import "package:dictbund/state/sync_state.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
@@ -238,6 +239,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
+    final syncStatus = ref.watch(syncStatusProvider);
     final theme = Theme.of(context);
     final isMobile = switch (theme.platform) {
       TargetPlatform.android ||
@@ -291,7 +293,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           key: const ValueKey("settingsSyncTile"),
                           leading: const Icon(Icons.sync_outlined),
                           title: Text(s.syncTitle),
-                          subtitle: Text(s.syncSubtitle),
+                          subtitle: Text(
+                            syncStatusSummary(s, syncStatus) ?? s.syncSubtitle,
+                          ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => unawaited(openSyncPage(context)),
                         ),

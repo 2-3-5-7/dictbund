@@ -256,10 +256,7 @@ class Strings {
   final String importInvalid;
   final String githubTitle;
   final String githubRepo;
-  final String githubRepoHelp;
-  final String githubBranch;
   final String githubToken;
-  final String githubTokenHelp;
   final String githubPush;
   final String githubPullLatest;
   final String githubLoadVersions;
@@ -273,6 +270,32 @@ class Strings {
   final String githubPushUpToDate;
   final String githubPullDone;
   final String githubRestoredHint;
+  final String syncStatusSynced;
+  final String syncStatusAhead;
+  final String syncStatusBehind;
+  final String syncStatusDiverged;
+  final String syncStatusUnlinked;
+  final String syncUnlinkedHint;
+  final String syncChecking;
+  final String syncCheckAgain;
+  final String syncLocalOnly;
+  final String syncLocalChanges;
+  final String syncDifference;
+  final String syncNoChanges;
+  final String syncWillChange;
+  final String syncChooseNote;
+  final String syncUseLocal;
+  final String syncUseRemote;
+  final String syncReplace;
+  final String syncExtrasOverwritten;
+  final String syncExtrasOnly;
+  final String syncFirstPush;
+  final String syncBackupsTitle;
+  final String syncBackupRestore;
+  final String syncBackupRestored;
+  final String Function(String version) syncLocalVersion;
+  final String Function(String origin) syncRemoteChanges;
+  final String Function(int count) syncMoreChanges;
   final String githubErrConfig;
   final String githubErrAuth;
   final String githubErrNotFound;
@@ -530,10 +553,7 @@ class Strings {
     required this.importInvalid,
     required this.githubTitle,
     required this.githubRepo,
-    required this.githubRepoHelp,
-    required this.githubBranch,
     required this.githubToken,
-    required this.githubTokenHelp,
     required this.githubPush,
     required this.githubPullLatest,
     required this.githubLoadVersions,
@@ -547,6 +567,32 @@ class Strings {
     required this.githubPushUpToDate,
     required this.githubPullDone,
     required this.githubRestoredHint,
+    required this.syncStatusSynced,
+    required this.syncStatusAhead,
+    required this.syncStatusBehind,
+    required this.syncStatusDiverged,
+    required this.syncStatusUnlinked,
+    required this.syncUnlinkedHint,
+    required this.syncChecking,
+    required this.syncCheckAgain,
+    required this.syncLocalOnly,
+    required this.syncLocalChanges,
+    required this.syncDifference,
+    required this.syncNoChanges,
+    required this.syncWillChange,
+    required this.syncChooseNote,
+    required this.syncUseLocal,
+    required this.syncUseRemote,
+    required this.syncReplace,
+    required this.syncExtrasOverwritten,
+    required this.syncExtrasOnly,
+    required this.syncFirstPush,
+    required this.syncBackupsTitle,
+    required this.syncBackupRestore,
+    required this.syncBackupRestored,
+    required this.syncLocalVersion,
+    required this.syncRemoteChanges,
+    required this.syncMoreChanges,
     required this.githubErrConfig,
     required this.githubErrAuth,
     required this.githubErrNotFound,
@@ -809,10 +855,7 @@ class Strings {
     importInvalid: "无法读取备份文件，请检查 JSON 格式是否正确。",
     githubTitle: "GitHub 私有仓库同步",
     githubRepo: "仓库（用户名/仓库名）",
-    githubRepoHelp: "例如 2-3-5-7/dictbund-sync，建议使用私有仓库",
-    githubBranch: "分支",
     githubToken: "Personal Access Token",
-    githubTokenHelp: "仅保存在本机安全存储中，只需该仓库的 Contents 读写权限；同步绝不上传 AI 密钥",
     githubPush: "推送到 GitHub",
     githubPullLatest: "拉取最新版本",
     githubLoadVersions: "查看历史版本",
@@ -820,12 +863,39 @@ class Strings {
     githubNoVersions: "仓库里还没有提交记录。",
     githubLatestTag: "最新",
     githubRestore: "还原此版本",
-    githubPullConfirmTitle: (ref) => "拉取 $ref 并覆盖本地？",
-    githubPullConfirmNote: "拉取后会直接覆盖本地对应数据。",
+    githubPullConfirmTitle: (ref) => "用 $ref 覆盖本机？",
+    githubPullConfirmNote: "本机现在的词典和预设会先自动备份，可以在这一页恢复。",
     githubPushDone: (sha) => "已推送到 GitHub（$sha）",
     githubPushUpToDate: "云端已是最新，无需重复推送",
     githubPullDone: "已拉取并覆盖本地数据",
     githubRestoredHint: "已还原该历史版本到本地。确认无误后，点一次「推送到 GitHub」即可将它发布为最新提交。",
+    syncStatusSynced: "已是最新",
+    syncStatusAhead: "本机有改动，还没推送",
+    syncStatusBehind: "GitHub 有新版本",
+    syncStatusDiverged: "两边都有改动",
+    syncStatusUnlinked: "还没有同步记录",
+    syncUnlinkedHint: "第一次推送或拉取时选好留哪一边，以后就能自动判断谁有改动。",
+    syncChecking: "正在检查 GitHub…",
+    syncCheckAgain: "重新检查",
+    syncLocalOnly: "现在只能看出本机有没有改动。",
+    syncLocalChanges: "本机的改动",
+    syncDifference: "本机和 GitHub 相比",
+    syncNoChanges: "没有改动",
+    syncWillChange: "本机会有这些变化",
+    syncChooseNote:
+        "要留下哪一边？选本机，GitHub 上现在这版仍在历史版本里；选 GitHub，本机的词典和预设会先自动备份，可以在这一页恢复。",
+    syncUseLocal: "用本机的",
+    syncUseRemote: "用 GitHub 的",
+    syncReplace: "覆盖本机",
+    syncExtrasOverwritten: "查词历史和 AI 缓存也会一起覆盖，这两样不备份。",
+    syncExtrasOnly: "更新查词历史和 AI 缓存",
+    syncFirstPush: "首次推送：",
+    syncBackupsTitle: "本机自动备份（被覆盖前的词典和预设）",
+    syncBackupRestore: "恢复",
+    syncBackupRestored: "已恢复这份备份",
+    syncLocalVersion: (version) => "上次同步：$version",
+    syncRemoteChanges: (origin) => "GitHub 的改动（$origin）",
+    syncMoreChanges: (count) => "另外还有 $count 处",
     githubErrConfig: "请先填写正确的仓库名（用户名/仓库名）和 Token。",
     githubErrAuth: "GitHub 认证失败或权限不足，请检查 Token 是否有 Contents 读写权限。",
     githubErrNotFound: "未找到仓库、分支或 library.json 文件。",
@@ -1099,11 +1169,7 @@ class Strings {
         "Could not read backup file. Check that it is valid DictBund JSON.",
     githubTitle: "GitHub private repo sync",
     githubRepo: "Repository (owner/repo)",
-    githubRepoHelp:
-        "e.g. 2-3-5-7/dictbund-sync (private repository recommended)",
-    githubBranch: "Branch",
     githubToken: "Personal Access Token",
-    githubTokenHelp: "Stored only in local secure storage. Needs Contents read/write on this repo; AI API keys are never pushed",
     githubPush: "Push to GitHub",
     githubPullLatest: "Pull latest",
     githubLoadVersions: "Recent versions",
@@ -1111,13 +1177,40 @@ class Strings {
     githubNoVersions: "No commits in this repository yet.",
     githubLatestTag: "Latest",
     githubRestore: "Restore",
-    githubPullConfirmTitle: (ref) => "Pull $ref and overwrite local data?",
-    githubPullConfirmNote:
-        "Local data will be overwritten with the selected version.",
+    githubPullConfirmTitle: (ref) => "Overwrite this device with $ref?",
+    githubPullConfirmNote: "The dictionaries and presets here are backed up first and can be restored on this page.",
     githubPushDone: (sha) => "Pushed to GitHub ($sha)",
     githubPushUpToDate: "Already up to date on GitHub",
     githubPullDone: "Pulled and overwritten local data",
     githubRestoredHint: "Restored to local. Once verified, press Push to publish it as the new latest commit.",
+    syncStatusSynced: "Up to date",
+    syncStatusAhead: "Changes here not pushed yet",
+    syncStatusBehind: "GitHub has a newer version",
+    syncStatusDiverged: "Both sides have changes",
+    syncStatusUnlinked: "Not synced on this device yet",
+    syncUnlinkedHint: "Choose which side to keep on the first push or pull. After that, changes on either side are recognized.",
+    syncChecking: "Checking GitHub…",
+    syncCheckAgain: "Check again",
+    syncLocalOnly: "Only changes on this device can be shown for now.",
+    syncLocalChanges: "Changes on this device",
+    syncDifference: "This device compared with GitHub",
+    syncNoChanges: "No changes",
+    syncWillChange: "What changes on this device",
+    syncChooseNote: "Which side should stay? If you keep this device, the version on GitHub stays in its history. If you keep GitHub, the dictionaries and presets here are backed up first and can be restored on this page.",
+    syncUseLocal: "Keep this device",
+    syncUseRemote: "Keep GitHub",
+    syncReplace: "Overwrite",
+    syncExtrasOverwritten:
+        "Lookup history and AI cache are overwritten too, without a backup.",
+    syncExtrasOnly: "Update lookup history and AI cache",
+    syncFirstPush: "First push:",
+    syncBackupsTitle:
+        "Automatic backups (dictionaries and presets before an overwrite)",
+    syncBackupRestore: "Restore",
+    syncBackupRestored: "Backup restored",
+    syncLocalVersion: (version) => "Last synced: $version",
+    syncRemoteChanges: (origin) => "Changes on GitHub ($origin)",
+    syncMoreChanges: (count) => "and $count more",
     githubErrConfig: "Enter a valid repository (owner/repo) and token first.",
     githubErrAuth: "GitHub authentication failed. Check that the token has Contents read/write permission.",
     githubErrNotFound: "Repository, branch, or library.json was not found.",
