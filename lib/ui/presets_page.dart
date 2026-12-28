@@ -238,6 +238,10 @@ class _PresetFormState extends ConsumerState<PresetForm> {
 
   /// The preset's dictionaries, in its order.
   late final List<String> _chosen;
+
+  /// How many at the front of [_chosen] were ticked since this page opened.
+  /// The next one goes behind them, ahead of those chosen earlier.
+  int _added = 0;
   String? _savedId;
   bool _dirty = false;
   bool _deleted = false;
@@ -333,7 +337,25 @@ class _PresetFormState extends ConsumerState<PresetForm> {
 
   void _toggle(String id) {
     setState(() {
-      if (!_chosen.remove(id)) _chosen.add(id);
+      final at = _chosen.indexOf(id);
+      if (at < 0) {
+        _chosen.insert(_added++, id);
+      } else {
+        _chosen.removeAt(at);
+        if (at < _added) _added--;
+      }
+    });
+    _saveNow();
+  }
+
+  void _moveChosen(int from, int to) {
+    setState(() {
+      _chosen.insert(to, _chosen.removeAt(from));
+      if (from < _added && to >= _added) {
+        _added--;
+      } else if (from >= _added && to < _added) {
+        _added++;
+      }
     });
     _saveNow();
   }
@@ -463,10 +485,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
         sliver: SliverReorderableList(
           itemCount: chosen.length,
           prototypeItem: _row(null),
-          onReorderItem: (from, to) {
-            setState(() => _chosen.insert(to, _chosen.removeAt(from)));
-            _saveNow();
-          },
+          onReorderItem: _moveChosen,
           proxyDecorator: _lifted,
           itemBuilder: (context, i) => _row(
             library.dictionary(chosen[i]),

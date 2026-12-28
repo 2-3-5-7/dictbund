@@ -313,7 +313,7 @@ void main() {
       await tick(tester, "Dict 14");
       expect(top(tester, "Dict 14"), greaterThan(top(tester, "Dict 10")));
       expect(top(tester, "Dict 14"), lessThan(top(tester, "Dict 16")));
-      expect(chosen(store), ["d5", "d3", "d12", "d10"]);
+      expect(chosen(store), ["d12", "d10", "d5", "d3"]);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(search).controller!.text, isEmpty);
@@ -345,8 +345,20 @@ void main() {
       await drag.up();
       await tester.pumpAndSettle();
       expect(chosen(store), ["d3", "d5"]);
+      await tick(tester, "Dict 0");
+      await tick(tester, "Dict 1");
+      expect(chosen(store), ["d0", "d1", "d3", "d5"]);
+      await tick(tester, "Dict 0");
+      await tick(tester, "Dict 0");
+      expect(chosen(store), ["d1", "d0", "d3", "d5"]);
+      await tick(tester, "Dict 0");
+      await tick(tester, "Dict 1");
       await tick(tester, "Dict 3");
       expect(chosen(store), ["d5"]);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("德语"));
+      await tester.pumpAndSettle();
       expect(top(tester, "Dict 3"), greaterThan(top(tester, "Dict 2")));
       expect(top(tester, "Dict 4"), greaterThan(top(tester, "Dict 3")));
     });
@@ -368,7 +380,7 @@ void main() {
         expect(top(tester, "Dict ${i + 1}"), next);
         expect(scroll.position.pixels, offset);
       }
-      expect(chosen(store), ["d5", "d3", "d40", "d41", "d42"]);
+      expect(chosen(store), ["d40", "d41", "d42", "d5", "d3"]);
     });
   });
 
