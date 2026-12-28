@@ -122,6 +122,51 @@ void main() {
     },
   );
 
+  test("a name with a bare percent sign does not break the article", () async {
+    final asked = <String>[];
+    Future<Uint8List?> read(String path) async {
+      asked.add(path);
+      return Uint8List.fromList([1]);
+    }
+
+    final result = await renderArticle('<img src="100%.png"><b>ok</b>', read);
+    expect(asked, ["100%.png"]);
+    expect(result, contains("<b>ok</b>"));
+    expect(decodeLink("H%C3%A4user"), "Häuser");
+  });
+
+  test("an error in the middle of a stream is reported", () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      await req.drain<void>();
+      req.response.headers.contentType = ContentType("text", "event-stream");
+      req.response.write('data: {"choices":[{"delta":{"content":"Ha"}}]}\n\n');
+      req.response.write(
+        'data: {"error":{"code":502,"message":"Provider disconnected"}}\n\n',
+      );
+      await req.response.close();
+    });
+    final request = AiRequest(
+      _Profiles("http://127.0.0.1:${server.port}/v1/chat/completions"),
+    );
+    final target = await request.resolve(
+      const WebDictionaryApi(provider: "deepseek", model: "m"),
+    );
+    final chunks = <String>[];
+    Object? error;
+    try {
+      await request
+          .streamChatResolved(target, const [AiMessage.user("Haus")])
+          .forEach(chunks.add);
+    } catch (err) {
+      error = err;
+    }
+    expect(chunks, ["Ha"]);
+    expect(error, isA<ApiStatus>().having((e) => e.code, "code", 502));
+    expect("$error", contains("Provider disconnected"));
+  });
+
   test("MdxIndexCache builds .cidx outside user folder, reloads from cache, and clears cleanly", () async {
     final userDir = await Directory.systemTemp.createTemp("dictbund-mdx-");
     final cacheDir = await Directory.systemTemp.createTemp("dictbund-cidx-");
@@ -193,6 +238,23 @@ void main() {
     // Clearing cache removes all .cidx files.
     await cache.clear();
     expect((await cache.stats()).count, 0);
+
+    // A folder that is not there now, or a file that cannot be read, is not
+    // a deleted dictionary.
+    final moved = await userDir.rename("${userDir.path}-away");
+    final unplugged = MdxImporter.syncToLibrary(
+      second.library,
+      await MdxImporter.scanFolders([userDir.path]),
+      scannedFolders: [userDir.path],
+    );
+    expect(unplugged.removed, 0);
+    await moved.rename(userDir.path);
+    final unread = MdxImporter.syncToLibrary(
+      second.library,
+      const [],
+      scannedFolders: [userDir.path],
+    );
+    expect(unread.removed, 0);
 
     // Deleting the MDX file and rescanning removes it from the library.
     await File(mdxPath).delete();

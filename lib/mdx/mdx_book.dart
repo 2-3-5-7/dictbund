@@ -128,10 +128,16 @@ String? _decodeLocalAssetPath(String raw) {
       trimmed.startsWith("#")) {
     return null;
   }
+  return decodeLink(trimmed.split("#").first.split("?").first);
+}
+
+/// Undoes percent encoding. Dictionaries also write bare names such as
+/// `100%.png`, which are not valid encoding and are kept as they are.
+String decodeLink(String raw) {
   try {
-    return Uri.decodeComponent(trimmed.split("#").first.split("?").first);
-  } on FormatException {
-    return null;
+    return Uri.decodeComponent(raw);
+  } catch (_) {
+    return raw;
   }
 }
 

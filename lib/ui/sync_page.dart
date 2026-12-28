@@ -5,6 +5,7 @@ import "dart:async";
 import "dart:io";
 
 import "package:dictbund/api/github_sync.dart";
+import "package:dictbund/data/app_log.dart";
 import "package:dictbund/data/backup.dart";
 import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/state/providers.dart";
@@ -143,6 +144,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     GitHubSyncErrorKind.http => "GitHub HTTP ${e.statusCode ?? ""}".trim(),
   };
 
+  void _failed(Object err, String message) {
+    AppLog.instance.error("sync", message, err);
+    if (mounted) setState(() => _error = message);
+  }
+
   Future<void> _exportLocal(Strings s) async {
     if (_busy) return;
     setState(() {
@@ -176,8 +182,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (targetPath == null || targetPath.isEmpty) return;
       await File(targetPath).writeAsString(bundle.encode(), flush: true);
       if (mounted) tell(context, s.exportSuccess);
-    } catch (_) {
-      if (mounted) setState(() => _error = s.importInvalid);
+    } catch (err) {
+      _failed(err, s.exportFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -232,8 +238,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (mounted) tell(context, s.importSuccess);
     } on FormatException {
       if (mounted) setState(() => _error = s.importInvalid);
-    } catch (_) {
-      if (mounted) setState(() => _error = s.importInvalid);
+    } catch (err) {
+      _failed(err, s.syncFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -292,6 +298,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       }
     } on GitHubSyncException catch (e) {
       if (mounted) setState(() => _error = _errorMessage(s, e));
+    } catch (err) {
+      _failed(err, s.syncFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -314,6 +322,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (mounted) setState(() => _commits = commits);
     } on GitHubSyncException catch (e) {
       if (mounted) setState(() => _error = _errorMessage(s, e));
+    } catch (err) {
+      _failed(err, s.syncFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -376,6 +386,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       }
     } on GitHubSyncException catch (e) {
       if (mounted) setState(() => _error = _errorMessage(s, e));
+    } catch (err) {
+      _failed(err, s.syncFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

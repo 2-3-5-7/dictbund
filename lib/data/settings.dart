@@ -4,6 +4,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:dictbund/data/json_store.dart";
 import "package:dictbund/web/preload_window.dart";
 import "package:path/path.dart" as p;
 
@@ -46,8 +47,8 @@ class AppSettings {
   /// Device-local directories recursively scanned for offline MDX/MDD files.
   final List<String> localDictionaryFolders;
 
-  /// Device-local AI API result body font size in logical pixels (`12..24`,
-  /// even integers). Null uses the device default (16 on desktop, 14 on mobile).
+  /// Device-local AI API result body font size in logical pixels (`12..24`).
+  /// Null uses the device default (16 on desktop, 15 on mobile).
   final int? apiFontSize;
 
   const AppSettings({
@@ -152,38 +153,23 @@ class AppSettings {
       copyWith(altDoubleClickLookup: enabled);
 }
 
-abstract interface class SettingsStore {
-  Future<AppSettings> load();
-  Future<void> save(AppSettings settings);
-}
+abstract interface class SettingsStore implements DocumentStore<AppSettings> {}
 
-class FileSettingsStore implements SettingsStore {
-  final File file;
-
-  FileSettingsStore(this.file);
+class FileSettingsStore extends JsonFileStore<AppSettings>
+    implements SettingsStore {
+  FileSettingsStore(super.file);
 
   factory FileSettingsStore.inDirectory(Directory directory) =>
       FileSettingsStore(File(p.join(directory.path, "settings.json")));
 
   @override
-  Future<AppSettings> load() async {
-    if (!await file.exists()) return const AppSettings();
-    try {
-      final json = jsonDecode(await file.readAsString());
-      if (json is Map) return AppSettings.fromJson(json.cast());
-    } on FormatException {
-      // Fall through to the defaults.
-    }
-    return const AppSettings();
-  }
+  AppSettings get empty => const AppSettings();
 
   @override
-  Future<void> save(AppSettings settings) async {
-    await file.parent.create(recursive: true);
-    final temporary = File("${file.path}.tmp");
-    await temporary.writeAsString(jsonEncode(settings.toJson()), flush: true);
-    await temporary.rename(file.path);
-  }
+  AppSettings decode(Map<String, dynamic> json) => AppSettings.fromJson(json);
+
+  @override
+  String encode(AppSettings value) => jsonEncode(value.toJson());
 }
 
 class MemorySettingsStore implements SettingsStore {
@@ -195,5 +181,8 @@ class MemorySettingsStore implements SettingsStore {
   Future<AppSettings> load() async => settings;
 
   @override
-  Future<void> save(AppSettings settings) async => this.settings = settings;
+  Future<AppSettings?> reload() async => null;
+
+  @override
+  Future<void> save(AppSettings value) async => settings = value;
 }

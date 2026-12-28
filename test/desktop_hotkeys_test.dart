@@ -111,9 +111,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey("desktopShortcutsCard")), findsNothing);
 
+      // Android has the selection button instead, with how to turn it on.
+      await tester.tap(find.byKey(const ValueKey("selectionLookupTile")));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("DictBund 选字查词"), findsOneWidget);
+      await tester.tap(find.text("去开启"));
+      await tester.pumpAndSettle();
+      expect(find.text("去开启"), findsNothing);
+
       // Shown on Windows.
       await tester.pumpWidget(buildSettings(TargetPlatform.windows));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey("selectionLookupTile")), findsNothing);
       expect(
         find.byKey(const ValueKey("desktopShortcutsCard")),
         findsOneWidget,
@@ -296,6 +305,15 @@ void main() {
         find.byKey(const ValueKey("searchField")),
       );
       expect(field.controller!.text, "gefangen");
+      // No keyboard over the result.
+      expect(field.focusNode!.hasFocus, isFalse);
+
+      // Lying flat there is less room than the usual smallest height.
+      tester.view.physicalSize = const Size(800, 220);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(412, 915);
+      await tester.pump();
 
       // Expand button forwards the current word to the full app.
       await tester.tap(find.byKey(const ValueKey("popupExpandBtn")));

@@ -38,16 +38,6 @@ String siteOf(DictionaryEntry dictionary, Strings s) {
   return uri?.host.replaceFirst(RegExp(r"^www\."), "") ?? "";
 }
 
-bool _isInFolder(String filePath, String folderPath) {
-  final file = normalizeDictionaryPath(filePath);
-  final folder = normalizeDictionaryPath(folderPath);
-  if (folder.isEmpty) return false;
-  final prefix = folder.endsWith(p.separator)
-      ? folder
-      : "$folder${p.separator}";
-  return file.startsWith(prefix);
-}
-
 class DictionariesPage extends ConsumerWidget {
   const DictionariesPage({super.key});
 
@@ -347,7 +337,7 @@ class _LocalFoldersDialog extends ConsumerWidget {
     final folders = ref.read(settingsProvider).localDictionaryFolders;
     final affected = [
       for (final d in library.dictionaries)
-        if (d.mdx != null && _isInFolder(d.mdx!.path, folder)) d,
+        if (d.mdx != null && isPathInsideFolder(d.mdx!.path, folder)) d,
     ];
     if (affected.isNotEmpty) {
       final confirmed = await showDialog<bool>(
@@ -382,7 +372,7 @@ class _LocalFoldersDialog extends ConsumerWidget {
         var next = lib;
         for (final d in affected) {
           final covered = nextFolders.any(
-            (other) => d.mdx != null && _isInFolder(d.mdx!.path, other),
+            (other) => d.mdx != null && isPathInsideFolder(d.mdx!.path, other),
           );
           if (!covered) next = next.removeDictionary(d.id);
         }

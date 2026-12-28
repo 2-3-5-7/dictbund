@@ -1,46 +1,27 @@
-// Where the library is kept: library.json in the app's support folder,
-// written whole and swapped in, so a crash never leaves half a file.
+// Where the library is kept: library.json in the app's support folder.
 
-import "dart:convert";
 import "dart:io";
 
+import "package:dictbund/data/json_store.dart";
 import "package:dictbund/data/library.dart";
 import "package:path/path.dart" as p;
 
-abstract interface class LibraryStore {
-  Future<Library> load();
-  Future<void> save(Library library);
-}
+abstract interface class LibraryStore implements DocumentStore<Library> {}
 
-class FileLibraryStore implements LibraryStore {
-  final File file;
-
-  FileLibraryStore(this.file);
+class FileLibraryStore extends JsonFileStore<Library> implements LibraryStore {
+  FileLibraryStore(super.file);
 
   factory FileLibraryStore.inDirectory(Directory directory) =>
       FileLibraryStore(File(p.join(directory.path, "library.json")));
 
   @override
-  Future<Library> load() async {
-    if (!await file.exists()) return Library.empty;
-    try {
-      final json = (jsonDecode(await file.readAsString()) as Map)
-          .cast<String, dynamic>();
-      return Library.fromJson(json);
-    } on FormatException {
-      // Keep the unreadable file for inspection and start empty.
-      await file.rename("${file.path}.broken");
-      return Library.empty;
-    }
-  }
+  Library get empty => Library.empty;
 
   @override
-  Future<void> save(Library library) async {
-    await file.parent.create(recursive: true);
-    final temporary = File("${file.path}.tmp");
-    await temporary.writeAsString(library.encode(), flush: true);
-    await temporary.rename(file.path);
-  }
+  Library decode(Map<String, dynamic> json) => Library.fromJson(json);
+
+  @override
+  String encode(Library value) => value.encode();
 }
 
 class MemoryLibraryStore implements LibraryStore {
@@ -52,5 +33,8 @@ class MemoryLibraryStore implements LibraryStore {
   Future<Library> load() async => library;
 
   @override
-  Future<void> save(Library library) async => this.library = library;
+  Future<Library?> reload() async => null;
+
+  @override
+  Future<void> save(Library value) async => library = value;
 }

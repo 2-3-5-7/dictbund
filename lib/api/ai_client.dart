@@ -99,7 +99,11 @@ class ApiStatus implements Exception {
   final int code;
   final String detail;
 
-  String get summary => detail.isEmpty ? "HTTP $code" : "HTTP $code · $detail";
+  /// [code] is 0 when the service reported an error without a status.
+  String get summary {
+    if (code == 0) return detail;
+    return detail.isEmpty ? "HTTP $code" : "HTTP $code · $detail";
+  }
 
   @override
   String toString() => summary;
@@ -427,9 +431,10 @@ class AiRequest {
       if (mime == "application/json") {
         final body = await reply.transform(utf8.decoder).join();
         if (_closed) return;
-        final text = _extractMessageText(jsonDecode(body));
+        final Object? data = jsonDecode(body);
+        final text = _extractMessageText(data);
         if (text.isEmpty) {
-          fail(AiFailure.response);
+          fail(_replyError(data) ?? AiFailure.response);
           return;
         }
         if (!controller.isClosed) controller.add(text);
@@ -473,6 +478,11 @@ class AiRequest {
                 if (payload.isEmpty) return;
                 try {
                   final Object? data = jsonDecode(payload);
+                  // A failure halfway comes as one more event under HTTP 200.
+                  if (_replyError(data) case final error?) {
+                    fail(error);
+                    return;
+                  }
                   final delta = _extractDeltaText(data);
                   if (delta.isNotEmpty) {
                     yieldedAny = true;
@@ -504,9 +514,12 @@ class AiRequest {
               if (_closed) return;
               if (!sawSseLine && rawBuffer.isNotEmpty) {
                 try {
-                  final text = _extractMessageText(
-                    jsonDecode(rawBuffer.toString()),
-                  );
+                  final Object? data = jsonDecode(rawBuffer.toString());
+                  if (_replyError(data) case final error?) {
+                    fail(error);
+                    return;
+                  }
+                  final text = _extractMessageText(data);
                   if (text.isNotEmpty) {
                     yieldedAny = true;
                     if (!controller.isClosed) controller.add(text);
@@ -562,7 +575,7 @@ class AiRequest {
     }
     final Object? data = jsonDecode(await reply.transform(utf8.decoder).join());
     final text = _extractMessageText(data);
-    if (text.trim().isEmpty) throw AiFailure.response;
+    if (text.trim().isEmpty) throw _replyError(data) ?? AiFailure.response;
     return text.trim();
   }
 
@@ -576,6 +589,17 @@ class AiRequest {
     } catch (_) {
       return ApiStatus(reply.statusCode);
     }
+  }
+
+  /// The error a reply carries in its body despite a successful status.
+  static Object? _replyError(Object? data) {
+    if (data is! Map || data["error"] == null) return null;
+    final error = data["error"];
+    final code = error is Map ? error["code"] : null;
+    return ApiStatus(
+      code is int ? code : 0,
+      _extractErrorDetail(jsonEncode(data)),
+    );
   }
 
   static String _extractErrorDetail(String raw) {

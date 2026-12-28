@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/mdx/mdx_cache.dart";
+import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
@@ -30,11 +31,56 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   MdxCacheStats _mdxCache = const MdxCacheStats(count: 0, bytes: 0);
+  bool _selectionLookupOn = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadMdxCacheStats());
+    unawaited(_loadSelectionLookup());
+    // It is switched on in the system settings, so look again on return.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_loadSelectionLookup()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSelectionLookup() async {
+    final on = await AndroidBridge.instance.isSelectionLookupOn();
+    if (mounted && on != _selectionLookupOn) {
+      setState(() => _selectionLookupOn = on);
+    }
+  }
+
+  Future<void> _setUpSelectionLookup(BuildContext context) async {
+    final bridge = AndroidBridge.instance;
+    if (_selectionLookupOn) return bridge.openAccessibilitySettings();
+    final s = Strings.of(context);
+    final open = await showDialog<Future<void> Function()>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(s.selectionLookupTitle),
+        content: SingleChildScrollView(child: Text(s.selectionLookupHelp)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(bridge.openAppInfo),
+            child: Text(s.selectionLookupAppInfo),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialog).pop(bridge.openAccessibilitySettings),
+            child: Text(s.selectionLookupOpen),
+          ),
+        ],
+      ),
+    );
+    await open?.call();
   }
 
   Future<void> _loadMdxCacheStats() async {
@@ -351,6 +397,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ],
                     ),
                   ),
+                  if (isAndroidUi) ...[
+                    heading(s.quickLookupSection),
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey("selectionLookupTile"),
+                        leading: const Icon(Icons.touch_app_outlined),
+                        title: Text(s.selectionLookupTitle),
+                        subtitle: Text(
+                          _selectionLookupOn
+                              ? s.selectionLookupOn
+                              : s.selectionLookupOff,
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => unawaited(_setUpSelectionLookup(context)),
+                      ),
+                    ),
+                  ],
                   if (isWindowsUi) ...[
                     heading(s.shortcutsSection),
                     Card(

@@ -1,6 +1,8 @@
 package org.dictbund.dictbund
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Insets
@@ -13,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -128,6 +131,21 @@ abstract class BaseDictBundActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "isSelectionLookupOn" -> result.success(isSelectionLookupOn())
+
+                    "openAccessibilitySettings" -> result.success(
+                        openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
+                    )
+
+                    "openAppInfo" -> result.success(
+                        openSettings(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        ),
+                    )
+
                     "hasStoragePermission" -> {
                         result.success(hasAllFilesAccess())
                     }
@@ -170,6 +188,18 @@ abstract class BaseDictBundActivity : FlutterActivity() {
         bridgeChannel?.setMethodCallHandler(null)
         bridgeChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun isSelectionLookupOn(): Boolean =
+        getSystemService(AccessibilityManager::class.java)
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any { it.resolveInfo?.serviceInfo?.packageName == packageName }
+
+    private fun openSettings(page: Intent): Boolean = try {
+        startActivity(page)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     private fun hasAllFilesAccess(): Boolean {

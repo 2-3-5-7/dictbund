@@ -328,8 +328,8 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       _streaming = false;
       _thinking = false;
     });
+    // A cut-off answer is not cached, or it would come back as a whole one.
     _reportLoadState(WebLoadState.ready);
-    _saveToCacheIfPossible(trimmed);
   }
 
   List<AiMessage> _completedMessages() {

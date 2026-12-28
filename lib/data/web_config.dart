@@ -1,5 +1,5 @@
 // Web dictionaries: online dictionary pages, AI chat pages and AI API
-// dictionaries, as configured by the user. Ported from ciyue-web.
+// dictionaries, as configured by the user.
 
 import "dart:convert";
 
@@ -14,8 +14,7 @@ const webDictionarySentencePlaceholder = "<sentence>";
 String _readPrompt(String? value) => (value ?? "").replaceAll("<language>", "");
 
 /// How a web dictionary that is a chat page (an AI site) gets the word:
-/// the prompt is typed into the page's input box, and sent when the user
-/// presses Send, or by itself when [autoSend] is on.
+/// the prompt is typed into the page's input box and sent.
 class WebDictionaryChat {
   /// CSS selector of the input box.
   final String inputSelector;
@@ -180,14 +179,13 @@ Object? _canonicalizeJson(Object? value) {
 
 /// A dictionary answered by an AI API instead of a page. The service, its
 /// key and its address are set once in the AI settings and shared by
-/// every API dictionary that uses that service; a dictionary only picks
-/// the service, optionally another model, and its prompts.
+/// every API dictionary that uses that service; a dictionary picks the
+/// service, the model and its prompts.
 class WebDictionaryApi {
-  /// AI settings provider id (`openai`, `deepseek`, …). Empty follows the
-  /// provider chosen in AI settings.
+  /// Name of an `AiService`: `openrouter`, `deepseek` or `custom`.
   final String provider;
 
-  /// Model id. Empty uses the model saved for the provider.
+  /// Model id. Required; there is no default model.
   final String model;
 
   /// Prompt for a word; `<word>` becomes the looked-up text.
@@ -196,7 +194,8 @@ class WebDictionaryApi {
   /// Prompt for a phrase or sentence. Empty uses [prompt].
   final String translationPrompt;
 
-  /// Wait for a press before asking, instead of asking on every lookup.
+  /// Retained for import/export compatibility; API dictionaries always ask
+  /// on lookup.
   final bool manual;
 
   /// Quick reasoning-effort preset for word lookups: `""` (default), `"off"`,
@@ -347,8 +346,7 @@ class WebDictionaryConfig {
   /// Hide and block common ad elements and ad networks.
   final bool adBlock;
 
-  /// Let the WebView darken pages that have no dark theme of their own
-  /// while the app is dark.
+  /// Retained for import/export compatibility; the app is always light.
   final bool autoDarkMode;
 
   /// Set when the page is a chat (an AI site) that gets the word typed

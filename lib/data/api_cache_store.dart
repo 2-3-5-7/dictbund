@@ -1,46 +1,28 @@
-// Atomic persistence for AI API response cache in api_cache.json.
+// Where the AI API answers are kept: api_cache.json.
 
-import "dart:convert";
 import "dart:io";
 
 import "package:dictbund/data/api_cache.dart";
+import "package:dictbund/data/json_store.dart";
 import "package:path/path.dart" as p;
 
-abstract interface class ApiCacheStore {
-  Future<ApiCache> load();
-  Future<void> save(ApiCache cache);
-}
+abstract interface class ApiCacheStore implements DocumentStore<ApiCache> {}
 
-class FileApiCacheStore implements ApiCacheStore {
-  final File file;
-
-  FileApiCacheStore(this.file);
+class FileApiCacheStore extends JsonFileStore<ApiCache>
+    implements ApiCacheStore {
+  FileApiCacheStore(super.file);
 
   factory FileApiCacheStore.inDirectory(Directory directory) =>
       FileApiCacheStore(File(p.join(directory.path, "api_cache.json")));
 
   @override
-  Future<ApiCache> load() async {
-    if (!await file.exists()) return ApiCache.empty;
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        return ApiCache.fromJson(decoded.cast<String, dynamic>());
-      }
-      return ApiCache.empty;
-    } on FormatException {
-      await file.rename("${file.path}.broken");
-      return ApiCache.empty;
-    }
-  }
+  ApiCache get empty => ApiCache.empty;
 
   @override
-  Future<void> save(ApiCache cache) async {
-    await file.parent.create(recursive: true);
-    final temporary = File("${file.path}.tmp");
-    await temporary.writeAsString(cache.encode(), flush: true);
-    await temporary.rename(file.path);
-  }
+  ApiCache decode(Map<String, dynamic> json) => ApiCache.fromJson(json);
+
+  @override
+  String encode(ApiCache value) => value.encode();
 }
 
 class MemoryApiCacheStore implements ApiCacheStore {
@@ -52,5 +34,8 @@ class MemoryApiCacheStore implements ApiCacheStore {
   Future<ApiCache> load() async => cache;
 
   @override
-  Future<void> save(ApiCache cache) async => this.cache = cache;
+  Future<ApiCache?> reload() async => null;
+
+  @override
+  Future<void> save(ApiCache value) async => cache = value;
 }

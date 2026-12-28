@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookup_button">用 DictBund 查词</string>
+    <string name="selection_lookup_label">DictBund 选字查词</string>
+    <string name="selection_lookup_summary">选中文字后，在屏幕侧边显示书本按钮</string>
+    <string name="selection_lookup_description">在其他应用里选中文字后，屏幕侧边会出现一个书本按钮，点一下就在半屏窗口里查词。\n\n只读取你选中的文字，不保存屏幕内容，也不读取密码框。点按钮后，选中的文字会像平时查词一样发给你启用的在线词典。</string>
+</resources>

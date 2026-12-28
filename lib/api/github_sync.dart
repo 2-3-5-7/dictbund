@@ -74,7 +74,7 @@ class SecureGitHubSyncConfigStore implements GitHubSyncConfigStore {
         branch: json["branch"] as String? ?? "main",
         token: json["token"] as String? ?? "",
       );
-    } on FormatException {
+    } catch (_) {
       return const GitHubSyncConfig();
     }
   }
@@ -274,9 +274,8 @@ class GitHubSyncClient {
   }
 
   /// Pushes [library] (and optionally [history] and [apiCache]) as a single
-  /// atomic commit on the configured branch. When only `library.json` is
-  /// pushed and remote content is already byte-identical, skips creating a
-  /// duplicate commit and returns `unchanged: true`.
+  /// atomic commit on the configured branch. When the remote files already
+  /// hold the same content, makes no commit and returns `unchanged: true`.
   Future<GitHubPushResult> push({
     required Library library,
     LookupHistory? history,
@@ -374,7 +373,7 @@ class GitHubSyncClient {
         message: commitMessage,
       );
       // Now that the branch exists, commit remaining files atomically on top.
-      final sha = await _commitOnHead(
+      final (:sha, unchanged: _) = await _commitOnHead(
         client: client,
         repo: repo,
         branch: branch,
@@ -399,7 +398,7 @@ class GitHubSyncClient {
     if (headSha.isEmpty) {
       throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
     }
-    final sha = await _commitOnHead(
+    final (:sha, :unchanged) = await _commitOnHead(
       client: client,
       repo: repo,
       branch: branch,
@@ -409,12 +408,17 @@ class GitHubSyncClient {
     );
     AppLog.instance.info(
       "sync",
-      "Push done ($sha) in ${sw.elapsedMilliseconds}ms",
+      "Push ${unchanged ? "skipped (unchanged)" : "done ($sha)"} "
+          "in ${sw.elapsedMilliseconds}ms",
     );
-    return GitHubPushResult(sha: sha, unchanged: false, message: commitMessage);
+    return GitHubPushResult(
+      sha: sha,
+      unchanged: unchanged,
+      message: commitMessage,
+    );
   });
 
-  Future<String> _commitOnHead({
+  Future<({String sha, bool unchanged})> _commitOnHead({
     required HttpClient client,
     required String repo,
     required String branch,
@@ -460,6 +464,9 @@ class GitHubSyncClient {
       throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
     }
 
+    // A tree is named by its content, so the same name means no change.
+    if (newTreeSha == baseTreeSha) return (sha: headSha, unchanged: true);
+
     // 3. Create one atomic commit pointing to the new tree.
     final commitRes = await _request(
       client,
@@ -485,7 +492,7 @@ class GitHubSyncClient {
       body: {"sha": newCommitSha},
     );
     _checkStatus(patchRes);
-    return newCommitSha;
+    return (sha: newCommitSha, unchanged: false);
   }
 
   Future<String> _putSingleContent({
@@ -532,12 +539,7 @@ class GitHubSyncClient {
       ref: effectiveRef,
       required: true,
     );
-    final Library library;
-    try {
-      library = Library.decode(libRaw!);
-    } on FormatException {
-      throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
-    }
+    final library = _parse(libRaw!, Library.decode);
 
     LookupHistory? history;
     ApiCache? apiCache;
@@ -549,11 +551,7 @@ class GitHubSyncClient {
         required: false,
       );
       if (histRaw != null) {
-        try {
-          history = LookupHistory.decode(histRaw);
-        } on FormatException {
-          throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
-        }
+        history = _parse(histRaw, LookupHistory.decode);
       }
       final cacheRaw = await _readRawFile(
         client,
@@ -562,11 +560,7 @@ class GitHubSyncClient {
         required: false,
       );
       if (cacheRaw != null) {
-        try {
-          apiCache = ApiCache.decode(cacheRaw);
-        } on FormatException {
-          throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
-        }
+        apiCache = _parse(cacheRaw, ApiCache.decode);
       }
     }
 
@@ -673,6 +667,15 @@ class GitHubSyncClient {
       );
     }
     throw GitHubSyncException(GitHubSyncErrorKind.http, statusCode: res.status);
+  }
+
+  /// Anything wrong with a pulled file, bad JSON or a wrong type inside it.
+  T _parse<T>(String text, T Function(String text) decode) {
+    try {
+      return decode(text);
+    } catch (_) {
+      throw const GitHubSyncException(GitHubSyncErrorKind.invalidData);
+    }
   }
 
   Object? _decodeJson(String text) {

@@ -90,6 +90,37 @@ class AndroidBridge {
     }
   }
 
+  /// Whether the accessibility service that shows the book button beside a
+  /// text selection is switched on.
+  Future<bool> isSelectionLookupOn() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>("isSelectionLookupOn") ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens the system page where that service is switched on or off.
+  Future<void> openAccessibilitySettings() =>
+      _open("openAccessibilitySettings");
+
+  /// Opens this app's system page, where Android lifts "restricted settings".
+  Future<void> openAppInfo() => _open("openAppInfo");
+
+  Future<void> _open(String method) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>(method);
+    } on MissingPluginException {
+      // No-op in tests.
+    } on PlatformException {
+      // Ignore transient platform errors.
+    }
+  }
+
   Future<bool> hasStoragePermission() async {
     if (!_isAndroid) return true;
     try {

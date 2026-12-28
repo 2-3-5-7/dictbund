@@ -41,6 +41,16 @@ class BackupBundle {
   /// `dictbund-library` (`library.json`) file. Throws [FormatException] on
   /// unrecognized or malformed JSON.
   static BackupBundle decode(String text) {
+    try {
+      return _decode(text);
+    } on FormatException {
+      rethrow;
+    } catch (err) {
+      throw FormatException("Malformed backup: $err");
+    }
+  }
+
+  static BackupBundle _decode(String text) {
     final decoded = jsonDecode(text.trim());
     if (decoded is! Map) {
       throw const FormatException("Expected a JSON object");

@@ -21,12 +21,14 @@ void tell(BuildContext context, String message) {
 /// Scans [folders] for MDX/MDD dictionaries and incrementally reconciles them
 /// into the user's [Library], preserving custom names, labels, enabled flags,
 /// and preset memberships.
-Future<LocalFolderSyncResult> refreshLocalFoldersAndTell(
+Future<void> refreshLocalFoldersAndTell(
   BuildContext context,
   WidgetRef ref,
   List<String> folders, {
   bool alreadyExisted = false,
 }) async {
+  // Without the permission Android shows the folders as empty.
+  if (!await _ensureStoragePermission(context) || !context.mounted) return;
   final s = Strings.of(context);
   final discovered = await MdxImporter.scanFolders(folders);
   late LocalFolderSyncResult result;
@@ -51,7 +53,33 @@ Future<LocalFolderSyncResult> refreshLocalFoldersAndTell(
               : s.localFolderUpToDate(result.totalScanned));
     tell(context, message);
   }
-  return result;
+}
+
+/// Whether local files can be read now. If not, offers to open the system
+/// page that grants it; the user then comes back and tries again.
+Future<bool> _ensureStoragePermission(BuildContext context) async {
+  if (await AndroidBridge.instance.hasStoragePermission()) return true;
+  if (!context.mounted) return false;
+  final s = Strings.of(context);
+  final grant = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(s.storagePermissionTitle),
+      content: Text(s.storagePermissionNote),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialog).pop(false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialog).pop(true),
+          child: Text(s.storagePermissionGrant),
+        ),
+      ],
+    ),
+  );
+  if (grant == true) await AndroidBridge.instance.requestStoragePermission();
+  return false;
 }
 
 /// Prompts for a local dictionary folder, saves it in device settings, and
@@ -61,31 +89,7 @@ Future<void> addLocalFolderAndScan(
   WidgetRef ref, {
   Future<String?> Function()? pickFolder,
 }) async {
-  if (!await AndroidBridge.instance.hasStoragePermission()) {
-    if (!context.mounted) return;
-    final s = Strings.of(context);
-    final grant = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(s.storagePermissionTitle),
-        content: Text(s.storagePermissionNote),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(s.storagePermissionGrant),
-          ),
-        ],
-      ),
-    );
-    if (grant == true) {
-      await AndroidBridge.instance.requestStoragePermission();
-    }
-    return;
-  }
+  if (!await _ensureStoragePermission(context)) return;
   final picked = await (pickFolder ?? MdxImporter.pickFolder)();
   if (picked == null || picked.trim().isEmpty || !context.mounted) return;
   final folder = picked.trim();

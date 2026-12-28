@@ -12,7 +12,7 @@ String normalizeDictionaryPath(String path) {
   return Platform.isWindows ? normalized.toLowerCase() : normalized;
 }
 
-bool _isPathInsideFolder(String filePath, String folderPath) {
+bool isPathInsideFolder(String filePath, String folderPath) {
   final file = normalizeDictionaryPath(filePath);
   final folder = normalizeDictionaryPath(folderPath);
   if (folder.isEmpty) return false;
@@ -139,25 +139,22 @@ class MdxImporter {
       if (folder.isEmpty) continue;
       final dir = Directory(folder);
       if (!await dir.exists()) continue;
-      try {
-        await for (final entity in dir.list(
-          recursive: true,
-          followLinks: false,
-        )) {
-          if (entity is! File) continue;
-          final ext = p.extension(entity.path).toLowerCase();
-          if (ext != ".mdx" && ext != ".mdd") continue;
-          final norm = normalizeDictionaryPath(entity.path);
-          if (!seenPaths.add(norm)) continue;
-          final parentKey = normalizeDictionaryPath(p.dirname(entity.path));
-          if (ext == ".mdx") {
-            (mdxByDir[parentKey] ??= []).add(entity.path);
-          } else {
-            (mddByDir[parentKey] ??= []).add(entity.path);
-          }
+      // Pass over an unreadable subfolder and go on with the rest.
+      final entities = dir
+          .list(recursive: true, followLinks: false)
+          .handleError((Object _) {}, test: (e) => e is FileSystemException);
+      await for (final entity in entities) {
+        if (entity is! File) continue;
+        final ext = p.extension(entity.path).toLowerCase();
+        if (ext != ".mdx" && ext != ".mdd") continue;
+        final norm = normalizeDictionaryPath(entity.path);
+        if (!seenPaths.add(norm)) continue;
+        final parentKey = normalizeDictionaryPath(p.dirname(entity.path));
+        if (ext == ".mdx") {
+          (mdxByDir[parentKey] ??= []).add(entity.path);
+        } else {
+          (mddByDir[parentKey] ??= []).add(entity.path);
         }
-      } on FileSystemException {
-        // Skip unreadable subdirectories gracefully.
       }
     }
 
@@ -220,6 +217,8 @@ class MdxImporter {
   /// - New MDX files are added cleanly.
   /// - Local dictionaries inside [scannedFolders] whose files were deleted are
   ///   removed automatically; entries outside [scannedFolders] are left intact.
+  ///   So are those whose file is still there but could not be read, and those
+  ///   in a folder that cannot be opened now (e.g. an unplugged drive).
   static LocalFolderSyncResult syncToLibrary(
     Library library,
     List<DiscoveredMdx> discovered, {
@@ -255,15 +254,18 @@ class MdxImporter {
       }
     }
 
+    final listable = <String, bool>{};
+    bool canList(String folder) => listable[folder] ??= _canList(folder);
+
     for (final d in library.dictionaries) {
       final mdx = d.mdx;
       if (mdx == null) continue;
       final norm = normalizeDictionaryPath(mdx.path);
       if (discoveredPaths.contains(norm)) continue;
       final inScanned = scannedFolders.any(
-        (folder) => _isPathInsideFolder(mdx.path, folder),
+        (folder) => isPathInsideFolder(mdx.path, folder) && canList(folder),
       );
-      if (inScanned) {
+      if (inScanned && !File(mdx.path).existsSync()) {
         next = next.removeDictionary(d.id);
         removed++;
       }
@@ -276,6 +278,15 @@ class MdxImporter {
       removed: removed,
       totalScanned: discovered.length,
     );
+  }
+
+  static bool _canList(String folder) {
+    try {
+      Directory(folder).listSync(followLinks: false);
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// Cleans up legacy app-copied files if an older mobile build copied them.

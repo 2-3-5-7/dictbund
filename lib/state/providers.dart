@@ -6,8 +6,10 @@ import "dart:async";
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/data/api_cache.dart";
 import "package:dictbund/data/api_cache_store.dart";
+import "package:dictbund/data/app_log.dart";
 import "package:dictbund/data/history.dart";
 import "package:dictbund/data/history_store.dart";
+import "package:dictbund/data/json_store.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
@@ -36,90 +38,132 @@ final apiCacheStoreProvider = Provider<ApiCacheStore>(
 );
 final initialApiCacheProvider = Provider<ApiCache>((ref) => ApiCache.empty);
 
-class LibraryNotifier extends Notifier<Library> {
-  Future<void> _saving = Future.value();
+/// A document that is kept in memory and saved whole after every change.
+abstract class StoredNotifier<T extends Object> extends Notifier<T> {
+  late DocumentStore<T> _store;
+  late T _value;
+
+  /// Changes not known to be on disk yet, oldest first.
+  final _pending = <T Function(T value)>[];
+  Future<void> _queue = Future.value();
+
+  DocumentStore<T> openStore();
+  T initial();
 
   @override
-  Library build() => ref.read(initialLibraryProvider);
-
-  /// Applies [update] and saves the result. Saves run one after another,
-  /// so the file always ends up holding the newest library.
-  Future<void> change(Library Function(Library library) update) {
-    final next = update(state);
-    state = next;
-    final store = ref.read(libraryStoreProvider);
-    return _saving = _saving.then((_) => store.save(next));
+  T build() {
+    _store = openStore();
+    return _value = initial();
   }
+
+  /// Applies [update] and saves the result. Saves run one after another, so
+  /// the file always ends up holding the newest value. When the file was
+  /// changed elsewhere meanwhile, [update] runs again on what it holds now,
+  /// so it must not depend on being called only once.
+  ///
+  /// The returned future fails if the save does; the change then stays and is
+  /// saved along with the next one.
+  Future<void> change(T Function(T value) update) {
+    final next = update(_value);
+    if (identical(next, _value)) return _queue;
+    _pending.add(update);
+    _show(next);
+    return _enqueue(() async {
+      // An earlier save already carried this change.
+      if (_pending.isEmpty) return;
+      await _takeOutsideChanges();
+      final count = _pending.length;
+      await _store.save(_value);
+      _pending.removeRange(0, count);
+    });
+  }
+
+  /// Picks up what the popup or the main app saved while this one was away.
+  Future<void> refresh() => _enqueue(_takeOutsideChanges);
+
+  Future<void> _takeOutsideChanges() async {
+    final disk = await _store.reload();
+    if (disk == null) return;
+    _show(_pending.fold<T>(disk, (value, update) => update(value)));
+  }
+
+  void _show(T value) {
+    _value = value;
+    if (ref.mounted) state = value;
+  }
+
+  Future<void> _enqueue(Future<void> Function() task) {
+    final done = _queue.then((_) => task());
+    // One failure must not hold up the saves after it.
+    _queue = done.then(
+      (_) {},
+      onError: (Object err, StackTrace stack) =>
+          AppLog.instance.error("store", "$runtimeType failed", err, stack),
+    );
+    return done;
+  }
+}
+
+class LibraryNotifier extends StoredNotifier<Library> {
+  @override
+  LibraryStore openStore() => ref.read(libraryStoreProvider);
+
+  @override
+  Library initial() => ref.read(initialLibraryProvider);
 }
 
 final libraryProvider = NotifierProvider<LibraryNotifier, Library>(
   LibraryNotifier.new,
 );
 
-class SettingsNotifier extends Notifier<AppSettings> {
-  Future<void> _saving = Future.value();
+class SettingsNotifier extends StoredNotifier<AppSettings> {
+  @override
+  SettingsStore openStore() => ref.read(settingsStoreProvider);
 
   @override
-  AppSettings build() => ref.read(initialSettingsProvider);
-
-  Future<void> change(AppSettings Function(AppSettings settings) update) {
-    final next = update(state);
-    state = next;
-    final store = ref.read(settingsStoreProvider);
-    return _saving = _saving.then((_) => store.save(next));
-  }
+  AppSettings initial() => ref.read(initialSettingsProvider);
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
 
-class HistoryNotifier extends Notifier<LookupHistory> {
-  Future<void> _saving = Future.value();
+class HistoryNotifier extends StoredNotifier<LookupHistory> {
+  @override
+  HistoryStore openStore() => ref.read(historyStoreProvider);
 
   @override
-  LookupHistory build() => ref.read(initialHistoryProvider);
-
-  Future<void> change(LookupHistory Function(LookupHistory history) update) {
-    final next = update(state);
-    if (identical(next, state)) return _saving;
-    state = next;
-    final store = ref.read(historyStoreProvider);
-    return _saving = _saving.then((_) => store.save(next));
-  }
+  LookupHistory initial() => ref.read(initialHistoryProvider);
 
   Future<void> record({
     required String original,
     required String canonical,
     required String language,
     required PresetTextKind kind,
-  }) => change(
-    (h) => h.record(
-      original: original,
-      canonical: canonical,
-      language: language,
-      kind: kind,
-    ),
-  );
+  }) {
+    final now = DateTime.now();
+    return change(
+      (h) => h.record(
+        original: original,
+        canonical: canonical,
+        language: language,
+        kind: kind,
+        at: now,
+      ),
+    );
+  }
 }
 
 final historyProvider = NotifierProvider<HistoryNotifier, LookupHistory>(
   HistoryNotifier.new,
 );
 
-class ApiCacheNotifier extends Notifier<ApiCache> {
-  Future<void> _saving = Future.value();
+class ApiCacheNotifier extends StoredNotifier<ApiCache> {
+  @override
+  ApiCacheStore openStore() => ref.read(apiCacheStoreProvider);
 
   @override
-  ApiCache build() => ref.read(initialApiCacheProvider);
-
-  Future<void> change(ApiCache Function(ApiCache cache) update) {
-    final next = update(state);
-    if (identical(next, state)) return _saving;
-    state = next;
-    final store = ref.read(apiCacheStoreProvider);
-    return _saving = _saving.then((_) => store.save(next));
-  }
+  ApiCache initial() => ref.read(initialApiCacheProvider);
 
   Future<void> put({
     required String query,
@@ -132,6 +176,7 @@ class ApiCacheNotifier extends Notifier<ApiCache> {
     List<AiMessage>? messages,
   }) {
     final protected = ref.read(historyProvider).frequentWords();
+    final now = DateTime.now();
     return change(
       (c) => c.put(
         query: query,
@@ -143,17 +188,20 @@ class ApiCacheNotifier extends Notifier<ApiCache> {
         response: response,
         messages: messages,
         protectedQueries: protected,
+        at: now,
       ),
     );
   }
 
-  Future<void> touch(String key) => change((c) => c.touch(key));
+  Future<void> touch(String key) {
+    final now = DateTime.now();
+    return change((c) => c.touch(key, at: now));
+  }
 }
 
 final apiCacheProvider = NotifierProvider<ApiCacheNotifier, ApiCache>(
   ApiCacheNotifier.new,
 );
-
 final wordAnalyzerProvider = Provider<WordAnalyzer>(
   (ref) => throw StateError("Language profiles have not been loaded"),
 );

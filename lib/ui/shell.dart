@@ -1,5 +1,6 @@
 // The four pages and how to move between them: a bottom bar on phones, a
-// rail on the left on wider screens, always with words under the icons.
+// rail on the left on wider screens. Icons only; the names are there for
+// screen readers.
 
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/dictionaries_page.dart";

@@ -117,7 +117,20 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
       _dirty = false;
       setState(() => busy = false);
     } catch (_) {
-      if (mounted) setState(() => error = Strings.of(context).apiStorage);
+      // Show the form with the message, so another service can be chosen or
+      // the key entered again.
+      if (mounted) {
+        service = target;
+        saved = false;
+        savedUrl = null;
+        url.text = target.endpoint;
+        token.clear();
+        _dirty = false;
+        setState(() {
+          busy = false;
+          error = Strings.of(context).apiStorage;
+        });
+      }
     } finally {
       _hydrating = false;
     }

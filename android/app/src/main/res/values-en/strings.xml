@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookup_button">Look up in DictBund</string>
+    <string name="selection_lookup_label">DictBund selection lookup</string>
+    <string name="selection_lookup_summary">Shows a book button at the side of the screen when you select text</string>
+    <string name="selection_lookup_description">When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up in a half-screen window.\n\nOnly the text you select is read. Screen contents are not stored and password fields are skipped. After you tap the button, the text goes to the online dictionaries you have enabled, as in any lookup.</string>
+</resources>

@@ -4,6 +4,7 @@
 // dictionary/preset logic.
 
 import "dart:async";
+import "dart:math" as math;
 
 import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/ui/lookup_page.dart";
@@ -38,9 +39,14 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
     final palette = Palette.of(context);
     final media = MediaQuery.of(context);
     final screenHeight = media.size.height;
+    // What the status bar and the keyboard leave; little in landscape.
+    final available = math.max(
+      0.0,
+      screenHeight - media.padding.top - media.viewInsets.bottom - 12,
+    );
     final sheetHeight = (screenHeight * _fraction).clamp(
-      240.0,
-      screenHeight - media.padding.top - 12,
+      math.min<double>(240, available),
+      available,
     );
 
     return Scaffold(
@@ -164,6 +170,7 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
                     Expanded(
                       child: LookupPage(
                         onQueryChanged: (q) => _currentQuery = q,
+                        onOpenFullApp: _openFull,
                       ),
                     ),
                   ],

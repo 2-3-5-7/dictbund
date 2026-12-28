@@ -73,12 +73,7 @@ class _MdxResultState extends State<MdxResult> {
           shouldOverrideUrlLoading: (_, action) async {
             final url = action.request.url?.rawValue ?? "";
             if (url.startsWith("entry://") && mounted) {
-              final value = url.substring(8).split("#").first;
-              try {
-                widget.onLookup(Uri.decodeComponent(value));
-              } on FormatException {
-                /* invalid entry link */
-              }
+              widget.onLookup(decodeLink(url.substring(8).split("#").first));
             }
             return url == "about:blank" || url.startsWith("data:text/html")
                 ? NavigationActionPolicy.ALLOW

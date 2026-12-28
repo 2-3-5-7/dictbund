@@ -26,7 +26,10 @@ import "package:material_ui/material_ui.dart";
 
 class LookupPage extends ConsumerStatefulWidget {
   final ValueChanged<String>? onQueryChanged;
-  const LookupPage({super.key, this.onQueryChanged});
+
+  /// Set in the popup, which has no other pages to switch to.
+  final VoidCallback? onOpenFullApp;
+  const LookupPage({super.key, this.onQueryChanged, this.onOpenFullApp});
 
   @override
   ConsumerState<LookupPage> createState() => _LookupPageState();
@@ -108,7 +111,8 @@ class _LookupPageState extends ConsumerState<LookupPage> {
         void selectSearch() {
           if (!mounted) return;
           unawaited(DesktopHotkeys.instance.focusView());
-          _focus.requestFocus();
+          // On a phone this would raise the keyboard over the result.
+          if (_device == PresetDevice.desktop) _focus.requestFocus();
           _controller.selection = TextSelection(
             baseOffset: 0,
             extentOffset: _controller.text.length,
@@ -142,16 +146,10 @@ class _LookupPageState extends ConsumerState<LookupPage> {
       _lookupText = analysis;
       _choice = null;
     });
-    final device = switch (Theme.of(context).platform) {
-      TargetPlatform.android ||
-      TargetPlatform.iOS ||
-      TargetPlatform.fuchsia => PresetDevice.mobile,
-      _ => PresetDevice.desktop,
-    };
     final kind = PresetTextKind.forText(query);
     final matches = ref
         .read(libraryProvider)
-        .matchingPresets(kind, analysis.languages, device);
+        .matchingPresets(kind, analysis.languages, _device);
     final language =
         matches.isNotEmpty && matches.first.rule.language.isNotEmpty
         ? matches.first.rule.language
@@ -167,6 +165,23 @@ class _LookupPageState extends ConsumerState<LookupPage> {
             kind: kind,
           ),
     );
+  }
+
+  PresetDevice get _device => switch (Theme.of(context).platform) {
+    TargetPlatform.android ||
+    TargetPlatform.iOS ||
+    TargetPlatform.fuchsia => PresetDevice.mobile,
+    _ => PresetDevice.desktop,
+  };
+
+  /// Whether this page itself could switch; the popup opens the app instead.
+  bool _goToPage(int index) {
+    if (widget.onOpenFullApp case final open?) {
+      open();
+      return false;
+    }
+    ref.read(pageIndexProvider.notifier).set(index);
+    return true;
   }
 
   Future<void> _openHistory() async {
@@ -195,12 +210,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
     final library = ref.watch(libraryProvider);
     final query = _lookupText.original;
     final languages = _lookupText.languages;
-    final device = switch (Theme.of(context).platform) {
-      TargetPlatform.android ||
-      TargetPlatform.iOS ||
-      TargetPlatform.fuchsia => PresetDevice.mobile,
-      _ => PresetDevice.desktop,
-    };
+    final device = _device;
     final settings = ref.watch(settingsProvider);
     final webPreloadLimit = settings.effectiveWebPreloadLimit(
       mobile: device == PresetDevice.mobile,
@@ -245,8 +255,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           ),
           OutlinedButton(
             onPressed: () {
-              ref.read(pageIndexProvider.notifier).set(1);
-              unawaited(showAddDictionarySheet(context, ref));
+              if (_goToPage(1)) unawaited(showAddDictionarySheet(context, ref));
             },
             child: Text(s.addDictionary),
           ),
@@ -304,7 +313,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
               ornament: null,
               actions: [
                 OutlinedButton(
-                  onPressed: () => ref.read(pageIndexProvider.notifier).set(2),
+                  onPressed: () => _goToPage(2),
                   child: Text(s.openPresets),
                 ),
               ],
@@ -342,12 +351,8 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                       textInputAction: TextInputAction.search,
                       onSubmitted: (value) {
                         _lookup(value);
-                        final platform = Theme.of(context).platform;
-                        final isDesktop =
-                            platform == TargetPlatform.windows ||
-                            platform == TargetPlatform.linux ||
-                            platform == TargetPlatform.macOS;
-                        if (isDesktop && value.trim().isNotEmpty) {
+                        if (device == PresetDevice.desktop &&
+                            value.trim().isNotEmpty) {
                           _focus.requestFocus();
                           _controller.selection = TextSelection(
                             baseOffset: 0,

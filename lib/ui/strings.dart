@@ -18,8 +18,6 @@ class Strings {
   final String noDictionariesMessage;
   final String importFromSync;
   final String addDictionary;
-  final String lookupHintTitle;
-  final String lookupHintMessage;
   final String presetEmptyTitle;
   final String presetEmptyMessage;
   final String openPresets;
@@ -67,7 +65,6 @@ class Strings {
   final String keyHint;
   final String apiCheck;
   final String apiSetup;
-  final String apiSend;
   final String apiNetwork;
   final String apiResponse;
   final String apiStorage;
@@ -142,6 +139,13 @@ class Strings {
   final String cssToggleComment;
   final String cssEmptyRules;
   final String cssTempAdBlockTooltip;
+  final String quickLookupSection;
+  final String selectionLookupTitle;
+  final String selectionLookupOn;
+  final String selectionLookupOff;
+  final String selectionLookupHelp;
+  final String selectionLookupAppInfo;
+  final String selectionLookupOpen;
   final String webRemoteDebugTitle;
   final String webRemoteDebugOff;
   final String Function(int port) webRemoteDebugActive;
@@ -163,7 +167,6 @@ class Strings {
   final String cssRestoreAll;
   final String cssError;
   final String cssDevTools;
-  final String cssApply;
   final String cssHelp;
   final String adBlock;
   final String adBlockHelp;
@@ -229,7 +232,6 @@ class Strings {
   final String historyClearQuestion;
   final String historyClearNote;
   final String Function(int count) historyCount;
-  final String historyRecentSection;
   final String apiCached;
   final String apiRegenerate;
   final String apiCacheTitle;
@@ -245,6 +247,8 @@ class Strings {
   final String includeHistoryAndCache;
   final String includeHistoryAndCacheHelp;
   final String exportSuccess;
+  final String exportFailed;
+  final String syncFailed;
   final String Function(String summary) importConfirmMessage;
   final String importConfirmTitle;
   final String importSuccess;
@@ -255,8 +259,6 @@ class Strings {
   final String githubBranch;
   final String githubToken;
   final String githubTokenHelp;
-  final String githubSaveConfig;
-  final String githubConfigSaved;
   final String githubPush;
   final String githubPullLatest;
   final String githubLoadVersions;
@@ -290,8 +292,6 @@ class Strings {
     required this.noDictionariesMessage,
     required this.importFromSync,
     required this.addDictionary,
-    required this.lookupHintTitle,
-    required this.lookupHintMessage,
     required this.presetEmptyTitle,
     required this.presetEmptyMessage,
     required this.openPresets,
@@ -338,7 +338,6 @@ class Strings {
     required this.keyHint,
     required this.apiCheck,
     required this.apiSetup,
-    required this.apiSend,
     required this.apiNetwork,
     required this.apiResponse,
     required this.apiStorage,
@@ -413,6 +412,13 @@ class Strings {
     required this.cssToggleComment,
     required this.cssEmptyRules,
     required this.cssTempAdBlockTooltip,
+    required this.quickLookupSection,
+    required this.selectionLookupTitle,
+    required this.selectionLookupOn,
+    required this.selectionLookupOff,
+    required this.selectionLookupHelp,
+    required this.selectionLookupAppInfo,
+    required this.selectionLookupOpen,
     required this.webRemoteDebugTitle,
     required this.webRemoteDebugOff,
     required this.webRemoteDebugActive,
@@ -434,7 +440,6 @@ class Strings {
     required this.cssRestoreAll,
     required this.cssError,
     required this.cssDevTools,
-    required this.cssApply,
     required this.cssHelp,
     required this.adBlock,
     required this.adBlockHelp,
@@ -500,7 +505,6 @@ class Strings {
     required this.historyClearQuestion,
     required this.historyClearNote,
     required this.historyCount,
-    required this.historyRecentSection,
     required this.apiCached,
     required this.apiRegenerate,
     required this.apiCacheTitle,
@@ -516,6 +520,8 @@ class Strings {
     required this.includeHistoryAndCache,
     required this.includeHistoryAndCacheHelp,
     required this.exportSuccess,
+    required this.exportFailed,
+    required this.syncFailed,
     required this.importConfirmMessage,
     required this.importConfirmTitle,
     required this.importSuccess,
@@ -526,8 +532,6 @@ class Strings {
     required this.githubBranch,
     required this.githubToken,
     required this.githubTokenHelp,
-    required this.githubSaveConfig,
-    required this.githubConfigSaved,
     required this.githubPush,
     required this.githubPullLatest,
     required this.githubLoadVersions,
@@ -565,8 +569,6 @@ class Strings {
     noDictionariesMessage: "从备份或 GitHub 同步导入你的词典配置，或者手动添加词典。",
     importFromSync: "从备份 / 同步导入",
     addDictionary: "添加词典",
-    lookupHintTitle: "想查点什么？",
-    lookupHintMessage: "输入单词或句子，按回车自动匹配预设。",
     presetEmptyTitle: "这个预设里没有可用的词典",
     presetEmptyMessage: "去预设页给它勾几个词典，或者换一个预设。",
     openPresets: "打开预设",
@@ -614,7 +616,6 @@ class Strings {
     keyHint: "仅保存在本机，所有使用这个服务的词典共享。",
     apiCheck: "请检查请求地址和密钥。",
     apiSetup: "请先在 AI 服务设置中配置地址和密钥，并在词典中填写模型名称。",
-    apiSend: "发送",
     apiNetwork: "请求超时或连接失败。",
     apiResponse: "未收到可用的回复，请检查接口格式。",
     apiStorage: "无法读写本机密钥存储。",
@@ -689,6 +690,13 @@ class Strings {
     cssToggleComment: "注释/取消注释 (Ctrl+/)",
     cssEmptyRules: "暂无 CSS 规则，切换到「代码编辑」添加规则。",
     cssTempAdBlockTooltip: "调试时临时开关去广告（不修改词典保存的设置）",
+    quickLookupSection: "快捷查词",
+    selectionLookupTitle: "选字查词按钮（测试）",
+    selectionLookupOn: "已开启：选中文字后，屏幕侧边显示书本按钮",
+    selectionLookupOff: "未开启，点此设置",
+    selectionLookupHelp: "在其他应用里选中文字后，屏幕侧边会出现书本按钮，点一下就查词。按钮可以上下拖动，也可以拖到另一侧。\n\n点「去开启」，在无障碍设置里找到「DictBund 选字查词」并打开。\n\n如果系统提示「受限设置」，点「应用信息」，在右上角菜单里允许受限设置，再回来开启。",
+    selectionLookupAppInfo: "应用信息",
+    selectionLookupOpen: "去开启",
     webRemoteDebugTitle: "WebView 远程调试",
     webRemoteDebugOff: "开启后暴露本机 CDP 端口 9222，供 Chrome DevTools 或 AI 实时调试网页",
     webRemoteDebugActive: (port) => "已开启 · 本机端口 127.0.0.1:$port",
@@ -710,7 +718,6 @@ class Strings {
     cssRestoreAll: "全部恢复",
     cssError: "无法连接预览页，请检查网页是否已加载。",
     cssDevTools: "开发者工具 F12",
-    cssApply: "应用到表单",
     cssHelp: "加在页面上的 CSS，用来隐藏顶栏、调字号等（保存带注释版，查词时自动精简）",
     adBlock: "去广告",
     adBlockHelp: "挡掉常见广告网络的请求，并隐藏广告位",
@@ -776,7 +783,6 @@ class Strings {
     historyClearQuestion: "清空全部查词历史？",
     historyClearNote: "不会影响词典配置和 AI 接口缓存。",
     historyCount: (n) => "共 $n 条记录",
-    historyRecentSection: "最近查过",
     apiCached: "来自缓存",
     apiRegenerate: "重新生成",
     apiCacheTitle: "AI 接口结果缓存",
@@ -792,6 +798,8 @@ class Strings {
     includeHistoryAndCache: "同时包含查词历史与 AI 缓存",
     includeHistoryAndCacheHelp: "默认仅包含词库（词典、CSS、预设）；不包含任何 API 密钥",
     exportSuccess: "备份已导出",
+    exportFailed: "备份没能导出，请换个位置再试。",
+    syncFailed: "操作没有完成，请再试一次。",
     importConfirmTitle: "导入并覆盖当前数据？",
     importConfirmMessage: (summary) => "将用备份文件覆盖本地数据：$summary。此操作不可撤销。",
     importSuccess: "已导入并覆盖本地数据",
@@ -802,8 +810,6 @@ class Strings {
     githubBranch: "分支",
     githubToken: "Personal Access Token",
     githubTokenHelp: "仅保存在本机安全存储中，只需该仓库的 Contents 读写权限；同步绝不上传 AI 密钥",
-    githubSaveConfig: "保存仓库配置",
-    githubConfigSaved: "已保存 GitHub 配置",
     githubPush: "推送到 GitHub",
     githubPullLatest: "拉取最新版本",
     githubLoadVersions: "查看历史版本",
@@ -838,9 +844,6 @@ class Strings {
     noDictionariesMessage: "Import your setup from a backup or GitHub sync, or add dictionaries manually.",
     importFromSync: "Import / Sync",
     addDictionary: "Add a dictionary",
-    lookupHintTitle: "What would you like to look up?",
-    lookupHintMessage:
-        "Enter a word or sentence and press Enter to match a preset.",
     presetEmptyTitle: "This preset has no dictionaries to show",
     presetEmptyMessage:
         "Tick some dictionaries for it on Presets, or pick another preset.",
@@ -892,7 +895,6 @@ class Strings {
         "Saved on this device and shared by dictionaries using this service.",
     apiCheck: "Check the URL and API key.",
     apiSetup: "Configure this service in AI settings and choose a model for this dictionary.",
-    apiSend: "Send",
     apiNetwork: "Connection failed or timed out.",
     apiResponse: "No answer in the expected format.",
     apiStorage: "Cannot access secure storage.",
@@ -969,6 +971,13 @@ class Strings {
     cssToggleComment: "Toggle comment (Ctrl+/)",
     cssEmptyRules: "No CSS rules yet. Switch to Code to add rules.",
     cssTempAdBlockTooltip: "Temporarily toggle ad blocking for preview (does not change saved dictionary setting)",
+    quickLookupSection: "Quick lookup",
+    selectionLookupTitle: "Selection lookup button (test)",
+    selectionLookupOn: "On: a book button appears when you select text",
+    selectionLookupOff: "Off. Tap to set up",
+    selectionLookupHelp: "When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up. Drag it up, down or to the other side.\n\nTap Turn on, then find DictBund selection lookup in the accessibility settings and switch it on.\n\nIf Android says the setting is restricted, tap App info, allow restricted settings in the menu at the top right, then come back.",
+    selectionLookupAppInfo: "App info",
+    selectionLookupOpen: "Turn on",
     webRemoteDebugTitle: "WebView remote debugging",
     webRemoteDebugOff: "Expose localhost CDP port 9222 for Chrome DevTools or AI live DOM inspection",
     webRemoteDebugActive: (port) => "Active on 127.0.0.1:$port",
@@ -993,7 +1002,6 @@ class Strings {
     cssRestoreAll: "Restore all",
     cssError: "Cannot reach the preview. Check that the page has loaded.",
     cssDevTools: "DevTools F12",
-    cssApply: "Apply to form",
     cssHelp: "CSS added to the page, to hide headers or change sizes (comments kept for debugging, minified on lookup)",
     adBlock: "Block ads",
     adBlockHelp: "Blocks requests to common ad networks and hides ad slots",
@@ -1061,7 +1069,6 @@ class Strings {
     historyClearQuestion: "Clear all lookup history?",
     historyClearNote: "Your dictionaries and AI cache will not be affected.",
     historyCount: (n) => n == 1 ? "1 entry" : "$n entries",
-    historyRecentSection: "Recent lookups",
     apiCached: "Cached",
     apiRegenerate: "Regenerate",
     apiCacheTitle: "AI API cache",
@@ -1078,6 +1085,8 @@ class Strings {
     includeHistoryAndCache: "Include lookup history & AI cache",
     includeHistoryAndCacheHelp: "Default includes only your library (dictionaries, CSS, presets); API keys are never included",
     exportSuccess: "Backup exported",
+    exportFailed: "Could not export the backup. Try another location.",
+    syncFailed: "That did not finish. Please try again.",
     importConfirmTitle: "Import and overwrite local data?",
     importConfirmMessage: (summary) =>
         "This will overwrite local data with: $summary. This cannot be undone.",
@@ -1091,8 +1100,6 @@ class Strings {
     githubBranch: "Branch",
     githubToken: "Personal Access Token",
     githubTokenHelp: "Stored only in local secure storage. Needs Contents read/write on this repo; AI API keys are never pushed",
-    githubSaveConfig: "Save repo settings",
-    githubConfigSaved: "GitHub settings saved",
     githubPush: "Push to GitHub",
     githubPullLatest: "Pull latest",
     githubLoadVersions: "Recent versions",

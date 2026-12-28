@@ -349,13 +349,6 @@ class Library {
     ],
   );
 
-  Library moveDictionary(int from, int to) {
-    final list = [...dictionaries];
-    final item = list.removeAt(from);
-    list.insert(to > from ? to - 1 : to, item);
-    return copyWith(dictionaries: list);
-  }
-
   Library addPreset(Preset preset) => copyWith(presets: [...presets, preset]);
 
   Library updatePreset(Preset preset) => copyWith(

@@ -9,6 +9,7 @@ import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -40,6 +41,16 @@ class _FakeGitHubServer {
 
   String _nextSha(String prefix) =>
       "$prefix${(++_seq).toString().padLeft(6, "0")}abcdef";
+
+  /// Like Git, the same files always make the same tree.
+  String _treeSha(Map<String, String> files) {
+    for (final MapEntry(:key, :value) in trees.entries) {
+      if (mapEquals(value, files)) return key;
+    }
+    final sha = _nextSha("t");
+    trees[sha] = files;
+    return sha;
+  }
 
   Future<void> _handle(HttpRequest req) async {
     final auth = req.headers.value(HttpHeaders.authorizationHeader);
@@ -84,9 +95,8 @@ class _FakeGitHubServer {
           ? <String, String>{}
           : Map<String, String>.from(snapshots[commits.last["sha"]]!);
       prevFiles[file] = content;
-      final treeSha = _nextSha("t");
+      final treeSha = _treeSha(prevFiles);
       final commitSha = _nextSha("c");
-      trees[treeSha] = prevFiles;
       snapshots[commitSha] = prevFiles;
       commits.add({
         "sha": commitSha,
@@ -125,9 +135,7 @@ class _FakeGitHubServer {
         final m = (item as Map).cast<String, dynamic>();
         nextFiles[m["path"] as String] = m["content"] as String;
       }
-      final treeSha = _nextSha("t");
-      trees[treeSha] = nextFiles;
-      sendJson(201, {"sha": treeSha});
+      sendJson(201, {"sha": _treeSha(nextFiles)});
       await req.response.close();
       return;
     }
@@ -254,6 +262,13 @@ void main() {
           () => BackupBundle.decode('{"format":"unknown"}'),
           throwsFormatException,
         );
+        // The right format with a wrong type inside.
+        expect(
+          () => BackupBundle.decode(
+            '{"format":"dictbund-library","dictionaries":"none"}',
+          ),
+          throwsFormatException,
+        );
       },
     );
   });
@@ -304,6 +319,16 @@ void main() {
         history: hist,
         apiCache: cache,
       )).sha;
+      expect(fake.commits.length, 2);
+
+      // The same files again make no commit either.
+      final again = await client.push(
+        library: _sampleLibrary("V2 Dict"),
+        history: hist,
+        apiCache: cache,
+      );
+      expect(again.unchanged, isTrue);
+      expect(again.sha, sha2);
       expect(fake.commits.length, 2);
 
       // 3. Third push (suppose user messed up CSS in V3).

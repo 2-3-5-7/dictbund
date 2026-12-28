@@ -1,46 +1,29 @@
-// Atomic persistence for lookup history in history.json.
+// Where the lookup history is kept: history.json.
 
-import "dart:convert";
 import "dart:io";
 
 import "package:dictbund/data/history.dart";
+import "package:dictbund/data/json_store.dart";
 import "package:path/path.dart" as p;
 
-abstract interface class HistoryStore {
-  Future<LookupHistory> load();
-  Future<void> save(LookupHistory history);
-}
+abstract interface class HistoryStore implements DocumentStore<LookupHistory> {}
 
-class FileHistoryStore implements HistoryStore {
-  final File file;
-
-  FileHistoryStore(this.file);
+class FileHistoryStore extends JsonFileStore<LookupHistory>
+    implements HistoryStore {
+  FileHistoryStore(super.file);
 
   factory FileHistoryStore.inDirectory(Directory directory) =>
       FileHistoryStore(File(p.join(directory.path, "history.json")));
 
   @override
-  Future<LookupHistory> load() async {
-    if (!await file.exists()) return LookupHistory.empty;
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        return LookupHistory.fromJson(decoded.cast<String, dynamic>());
-      }
-      return LookupHistory.empty;
-    } on FormatException {
-      await file.rename("${file.path}.broken");
-      return LookupHistory.empty;
-    }
-  }
+  LookupHistory get empty => LookupHistory.empty;
 
   @override
-  Future<void> save(LookupHistory history) async {
-    await file.parent.create(recursive: true);
-    final temporary = File("${file.path}.tmp");
-    await temporary.writeAsString(history.encode(), flush: true);
-    await temporary.rename(file.path);
-  }
+  LookupHistory decode(Map<String, dynamic> json) =>
+      LookupHistory.fromJson(json);
+
+  @override
+  String encode(LookupHistory value) => value.encode();
 }
 
 class MemoryHistoryStore implements HistoryStore {
@@ -52,5 +35,8 @@ class MemoryHistoryStore implements HistoryStore {
   Future<LookupHistory> load() async => history;
 
   @override
-  Future<void> save(LookupHistory history) async => this.history = history;
+  Future<LookupHistory?> reload() async => null;
+
+  @override
+  Future<void> save(LookupHistory value) async => history = value;
 }

@@ -19,11 +19,16 @@ class SecureProfiles implements AiProfiles {
   Future<AiProfile?> read(AiService service) async {
     final raw = await _storage.read(key: _id(service));
     if (raw == null) return null;
-    final json = jsonDecode(raw) as Map;
-    return AiProfile(
-      json["endpoint"] as String? ?? service.endpoint,
-      json["key"] as String? ?? "",
-    );
+    try {
+      final json = jsonDecode(raw) as Map;
+      return AiProfile(
+        json["endpoint"] as String? ?? service.endpoint,
+        json["key"] as String? ?? "",
+      );
+    } catch (_) {
+      // Unreadable: the same as not set, so it can be entered again.
+      return null;
+    }
   }
 
   @override

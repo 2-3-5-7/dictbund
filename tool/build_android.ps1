@@ -4,7 +4,7 @@
 
 .EXAMPLE
     .\tool\build_android.ps1
-    Build arm64 Release APK (~25-30s after first build).
+    Build arm64 Release APK (about a minute after the first build).
 
 .EXAMPLE
     .\tool\build_android.ps1 -Install
