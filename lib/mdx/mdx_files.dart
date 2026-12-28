@@ -5,7 +5,6 @@ import "package:dictbund/data/library.dart";
 import "package:dict_reader/dict_reader.dart";
 import "package:file_selector/file_selector.dart";
 import "package:path/path.dart" as p;
-import "package:path_provider/path_provider.dart";
 
 String normalizeDictionaryPath(String path) {
   final normalized = p.normalize(path.trim());
@@ -69,10 +68,6 @@ class MdxImporter {
               extensions: resources ? ["mdd"] : ["mdx", "mdd"],
             ),
           ],
-  );
-
-  static Future<Directory> _legacyFolder() async => Directory(
-    p.join((await getApplicationSupportDirectory()).path, "dictionaries"),
   );
 
   static Future<({bool isMdx, String title})> _inspectHeader(File file) async {
@@ -286,28 +281,6 @@ class MdxImporter {
       return true;
     } on FileSystemException {
       return false;
-    }
-  }
-
-  /// Cleans up legacy app-copied files if an older mobile build copied them.
-  static Future<void> release(MdxFiles? old, Library current) async {
-    if (!mobile || old == null) return;
-    final folder = await _legacyFolder();
-    for (final path in old.paths) {
-      if (!p.equals(p.dirname(path), folder.path) ||
-          !RegExp(r"^[a-f0-9]{32}\.md[dx]$").hasMatch(p.basename(path))) {
-        continue;
-      }
-      if (current.dictionaries.any(
-        (d) => d.mdx?.paths.contains(path) ?? false,
-      )) {
-        continue;
-      }
-      try {
-        await File(path).delete();
-      } on FileSystemException {
-        /* already gone or still in use */
-      }
     }
   }
 }

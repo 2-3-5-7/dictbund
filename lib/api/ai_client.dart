@@ -2,29 +2,23 @@ import "dart:async";
 import "dart:convert";
 import "dart:io";
 
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/app_log.dart";
 import "package:dictbund/data/web_config.dart";
 
-/// Equal AI API providers (all speak OpenAI-compatible Chat Completions).
-enum AiService {
-  openrouter("OpenRouter", "https://openrouter.ai/api/v1/chat/completions"),
-  deepseek("DeepSeek", "https://api.deepseek.com/chat/completions"),
-  custom("OpenAI Compatible", "");
+export "package:dictbund/data/ai_connection.dart";
 
-  const AiService(this.label, this.endpoint);
-  final String label;
-  final String endpoint;
-
-  static AiService? find(String id) =>
-      values.where((v) => v.name == id.toLowerCase()).firstOrNull;
-}
-
-/// Device-local credentials for one AI provider (no default model stored here;
+/// Device-local address and key of one AI service (no default model stored here;
 /// each AI dictionary chooses its own model).
 class AiProfile {
   final String endpoint;
   final String key;
   const AiProfile(this.endpoint, this.key);
+
+  /// Whether this can be used with a service of [type].
+  bool usableFor(AiService type) =>
+      validEndpoint(endpoint) &&
+      (key.trim().isNotEmpty || type == AiService.custom);
 
   static bool validEndpoint(String url) {
     final u = Uri.tryParse(url);
@@ -87,9 +81,10 @@ class AiMessage {
   int get hashCode => Object.hash(role, content);
 }
 
+/// Addresses and keys by [AiConnection.id].
 abstract interface class AiProfiles {
-  Future<AiProfile?> read(AiService service);
-  Future<void> save(AiService service, AiProfile? profile);
+  Future<AiProfile?> read(String id);
+  Future<void> save(String id, AiProfile? profile);
 }
 
 enum AiFailure { setup, network, response }
@@ -156,8 +151,11 @@ Map<String, dynamic> buildAiChatRequestBody(
 /// A single cancellable AI API client call (model listing, single-shot chat,
 /// or SSE streaming multi-turn chat). No automatic retries on billable calls.
 class AiRequest {
-  AiRequest(this.profiles);
+  AiRequest(this.profiles, [this.services = AiConnection.defaults]);
   final AiProfiles profiles;
+
+  /// The services a dictionary can name.
+  final List<AiConnection> services;
   HttpClient? _client;
   StreamSubscription<String>? _streamSub;
   Timer? _idleTimer;
@@ -181,28 +179,23 @@ class AiRequest {
     _client = null;
   }
 
-  /// Resolves the provider credentials, model, and reasoning effort (for
-  /// [word] when provided), or throws [AiFailure.setup] when incomplete.
-  Future<ResolvedAiTarget> resolve(WebDictionaryApi api, {String? word}) async {
-    final service = AiService.find(api.provider);
+  /// Resolves the credentials, model and options of [api], or throws
+  /// [AiFailure.setup] when incomplete.
+  Future<ResolvedAiTarget> resolve(WebDictionaryApi api) async {
+    final service = AiConnection.find(services, api.provider);
     if (service == null) throw AiFailure.setup;
-    final profile = await profiles.read(service);
-    if (profile == null || !AiProfile.validEndpoint(profile.endpoint)) {
-      throw AiFailure.setup;
-    }
-    if (profile.key.trim().isEmpty && service != AiService.custom) {
+    final profile = await profiles.read(service.id);
+    if (profile == null || !profile.usableFor(service.type)) {
       throw AiFailure.setup;
     }
     final model = api.model.trim();
     if (model.isEmpty || _closed) throw AiFailure.setup;
     final parsedExtra = parseApiExtraParams(api.extraParams);
     return (
-      service: service,
+      service: service.type,
       profile: profile,
       model: model,
-      reasoningEffort: word != null
-          ? api.reasoningEffortFor(word)
-          : normalizeReasoningEffort(api.reasoningEffort),
+      reasoningEffort: normalizeReasoningEffort(api.reasoningEffort),
       extraParams: parsedExtra ?? const <String, dynamic>{},
     );
   }
@@ -292,7 +285,7 @@ class AiRequest {
   }
 
   Future<String> lookup(WebDictionaryApi api, String word) async {
-    final target = await resolve(api, word: word);
+    final target = await resolve(api);
     return chatResolved(target, [AiMessage.user(api.promptFor(word))]);
   }
 

@@ -3,13 +3,16 @@
 // and expose a single clean Refresh button on the "Local dictionary" header.
 
 import "dart:async";
+import "dart:math" as math;
 
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/entry_actions.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
@@ -25,12 +28,16 @@ String kindName(Strings s, DictionaryKind kind) => switch (kind) {
 };
 
 /// The site a dictionary opens, for the line under its name.
-String siteOf(DictionaryEntry dictionary, Strings s) {
+String siteOf(
+  DictionaryEntry dictionary,
+  List<AiConnection> services,
+  Strings s,
+) {
   final web = dictionary.web;
   if (web == null) return p.basename(dictionary.mdx?.path ?? "");
   if (web.api case final api?) {
     return [
-      aiProviderLabel(s, api.provider),
+      aiProviderLabel(s, services, api.provider),
       api.model,
     ].where((v) => v.isNotEmpty).join(" · ");
   }
@@ -117,10 +124,18 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
     );
   }
 
+  void _move(String id, String target) => unawaited(
+    ref
+        .read(libraryProvider.notifier)
+        .change((l) => l.moveDictionary(id, target)),
+  );
+
   Widget _tile(BuildContext context, Strings s, DictionaryEntry d) => ListTile(
     title: DictionaryTitle(name: d.name, label: d.label),
     subtitle: Text(
-      d.enabled ? siteOf(d, s) : s.disabled,
+      d.enabled
+          ? siteOf(d, ref.watch(libraryProvider).services, s)
+          : s.disabled,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
@@ -135,52 +150,44 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
     ),
   );
 
-  Widget _gridGroup(
+  Widget _grid(
     BuildContext context,
     Strings s,
     List<DictionaryEntry> dictionaries,
-  ) {
-    final rows = <Widget>[];
-    for (var i = 0; i < dictionaries.length; i += 2) {
-      final left = dictionaries[i];
-      final right = i + 1 < dictionaries.length ? dictionaries[i + 1] : null;
-      if (i > 0) rows.add(const SizedBox(height: 10));
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Card(child: _tile(context, s, left))),
-            const SizedBox(width: 12),
-            Expanded(
-              child: right == null
-                  ? const SizedBox.shrink()
-                  : Card(child: _tile(context, s, right)),
-            ),
-          ],
-        ),
-      );
-    }
-    return Column(children: rows);
-  }
+    double width,
+  ) => ReorderableTwoColumns(
+    ids: [for (final d in dictionaries) d.id],
+    width: width,
+    onReorder: (from, to) => _move(dictionaries[from].id, dictionaries[to].id),
+    itemBuilder: (context, i) =>
+        Card(child: _tile(context, s, dictionaries[i])),
+  );
 
-  Widget _entriesBlock(
+  Widget _list(
     BuildContext context,
     Strings s,
     List<DictionaryEntry> dictionaries,
-    bool twoCol,
-  ) {
-    if (twoCol) return _gridGroup(context, s, dictionaries);
-    return Card(
+  ) => SliverReorderableList(
+    itemCount: dictionaries.length,
+    onReorderItem: (from, to) =>
+        _move(dictionaries[from].id, dictionaries[to].id),
+    proxyDecorator: (child, _, _) => Material(
+      elevation: 4,
+      color: Palette.of(context).surface,
+      borderRadius: BorderRadius.circular(12),
+      child: child,
+    ),
+    itemBuilder: (context, i) => Material(
+      key: ValueKey(dictionaries[i].id),
+      color: Colors.transparent,
       child: Column(
         children: [
-          for (final (i, d) in dictionaries.indexed) ...[
-            if (i > 0) const Divider(indent: 16, endIndent: 16),
-            _tile(context, s, d),
-          ],
+          if (i > 0) const Divider(indent: 16, endIndent: 16),
+          DragToReorder(index: i, child: _tile(context, s, dictionaries[i])),
         ],
       ),
-    );
-  }
+    ),
+  );
 
   Widget? _sectionTrailing(
     BuildContext context,
@@ -265,58 +272,78 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
       builder: (context, bounds) {
         final twoCol = bounds.maxWidth >= 820;
         final maxWidth = twoCol ? 1040.0 : 720.0;
-        return ListView(
-          padding: EdgeInsets.fromLTRB(
-            widget.wide ? 24 : 16,
-            widget.wide ? 16 : 4,
-            widget.wide ? 24 : 16,
-            widget.wide ? 24 : 96,
-          ),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (gIndex, (kind, dictionaries))
-                        in groups.indexed) ...[
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          4,
-                          gIndex == 0 ? 4 : 22,
-                          4,
-                          10,
+        final edge = widget.wide ? 24.0 : 16.0;
+        final side = math.max(edge, (bounds.maxWidth - maxWidth) / 2);
+        Widget padded(Widget sliver, {double top = 0}) => SliverPadding(
+          padding: EdgeInsets.fromLTRB(side, top, side, 0),
+          sliver: sliver,
+        );
+        return CustomScrollView(
+          slivers: [
+            for (final (gIndex, (kind, dictionaries)) in groups.indexed) ...[
+              padded(
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                    child: SectionHeader(
+                      title: kindName(s, kind),
+                      count: dictionaries.length,
+                      trailing: _sectionTrailing(context, s, kind, gIndex),
+                    ),
+                  ),
+                ),
+                top: gIndex > 0
+                    ? (twoCol ? 22 - ReorderableTwoColumns.rowGap : 22)
+                    : (widget.wide ? 20 : 8),
+              ),
+              if (dictionaries.isEmpty)
+                padded(
+                  SliverToBoxAdapter(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
                         ),
-                        child: SectionHeader(
-                          title: kindName(s, kind),
-                          count: dictionaries.length,
-                          trailing: _sectionTrailing(context, s, kind, gIndex),
+                        child: Text(
+                          s.localFolderEmpty,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.inkSoft,
+                          ),
                         ),
                       ),
-                      if (dictionaries.isEmpty && kind == DictionaryKind.local)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
-                            ),
-                            child: Text(
-                              s.localFolderEmpty,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.inkSoft,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        _entriesBlock(context, s, dictionaries, twoCol),
-                    ],
-                  ],
+                    ),
+                  ),
+                )
+              else if (twoCol)
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    left: side,
+                    right: side - ReorderableTwoColumns.columnGap,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: _grid(
+                      context,
+                      s,
+                      dictionaries,
+                      bounds.maxWidth - side * 2,
+                    ),
+                  ),
+                )
+              else
+                padded(
+                  DecoratedSliver(
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.line),
+                    ),
+                    sliver: _list(context, s, dictionaries),
+                  ),
                 ),
-              ),
-            ),
+            ],
+            SliverToBoxAdapter(child: SizedBox(height: widget.wide ? 24 : 96)),
           ],
         );
       },

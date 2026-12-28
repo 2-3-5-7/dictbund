@@ -1,8 +1,7 @@
 // Persistent LRU cache for AI API dictionary conversations, stored in
 // api_cache.json separately from library.json. Protects frequent words from
 // eviction and invalidates automatically when service, model, or initial
-// prompt changes. Supports multi-turn messages while remaining backwards
-// compatible with single-turn cached entries.
+// prompt changes. Supports multi-turn messages.
 
 import "dart:convert";
 
@@ -48,7 +47,7 @@ class ApiCacheEntry {
     required this.lastUsedAt,
   });
 
-  /// First assistant reply (for legacy callers and quick inspection).
+  /// First assistant reply.
   String get response {
     for (final m in messages) {
       if (m.isAssistant && m.content.trim().isNotEmpty) return m.content;
@@ -71,19 +70,10 @@ class ApiCacheEntry {
     final options = (json["options"] as String? ?? "").trim();
     final now = DateTime.now().toUtc();
     final rawKey = json["key"] as String?;
-    final rawMessages = json["messages"];
-    final List<AiMessage> messages;
-    if (rawMessages is List && rawMessages.isNotEmpty) {
-      messages = [
-        for (final item in rawMessages)
-          if (item is Map) AiMessage.fromJson(item.cast<String, dynamic>()),
-      ];
-    } else {
-      final legacy = json["response"] as String? ?? "";
-      messages = legacy.isEmpty
-          ? const []
-          : [AiMessage.user(prompt), AiMessage.assistant(legacy)];
-    }
+    final messages = [
+      for (final item in json["messages"] as List? ?? const [])
+        if (item is Map) AiMessage.fromJson(item.cast<String, dynamic>()),
+    ];
     return ApiCacheEntry(
       key: rawKey != null && rawKey.isNotEmpty
           ? rawKey
@@ -116,7 +106,6 @@ class ApiCacheEntry {
     "model": model,
     "prompt": prompt,
     if (options.isNotEmpty) "options": options,
-    "response": response,
     "messages": [for (final m in messages) m.toJson()],
     "createdAt": createdAt.toIso8601String(),
     "lastUsedAt": lastUsedAt.toIso8601String(),
@@ -142,8 +131,7 @@ class ApiCacheEntry {
 }
 
 /// Deterministic, collision-resistant cache key for
-/// `(service, model, prompt, options)`. When [options] is empty, matches the
-/// legacy key format so existing cached entries remain valid.
+/// `(service, model, prompt, options)`.
 String apiCacheKey({
   required String service,
   required String model,

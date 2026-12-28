@@ -839,7 +839,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
         prompt: api.promptFor(widget.query),
         provider: api.provider,
         model: api.model,
-        options: api.cacheOptionsSignatureFor(widget.query),
+        options: api.cacheOptionsSignature,
       );
     }
 

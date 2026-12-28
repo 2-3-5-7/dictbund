@@ -1,5 +1,4 @@
 import "dart:io";
-import "dart:typed_data";
 
 import "package:dictbund/app.dart";
 import "package:dictbund/data/language_detector.dart";
@@ -16,6 +15,7 @@ import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/web/web_page.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -50,8 +50,7 @@ Library sampleLibrary() => const Library(
         urlTemplate: "https://chatgpt.com/",
         chat: WebDictionaryChat(
           inputSelector: "textarea",
-          prompt: "Explain <word>",
-          translationPrompt: "Translate <word>",
+          prompt: "Translate <word>",
         ),
       ),
     ),
@@ -100,28 +99,28 @@ void screen(WidgetTester tester, double width, double height) {
 class _CountingProfiles implements AiProfiles {
   int requests = 0;
   @override
-  Future<AiProfile?> read(AiService service) async {
+  Future<AiProfile?> read(String id) async {
     requests++;
     return null;
   }
 
   @override
-  Future<void> save(AiService service, AiProfile? profile) =>
+  Future<void> save(String id, AiProfile? profile) =>
       throw UnimplementedError();
 }
 
 class _MemoryProfiles implements AiProfiles {
-  final Map<AiService, AiProfile> _saved = {};
+  final Map<String, AiProfile> _saved = {};
 
   @override
-  Future<AiProfile?> read(AiService service) async => _saved[service];
+  Future<AiProfile?> read(String id) async => _saved[id];
 
   @override
-  Future<void> save(AiService service, AiProfile? profile) async {
+  Future<void> save(String id, AiProfile? profile) async {
     if (profile == null) {
-      _saved.remove(service);
+      _saved.remove(id);
     } else {
-      _saved[service] = profile;
+      _saved[id] = profile;
     }
   }
 }
@@ -224,9 +223,14 @@ void main() {
     await tester.pumpWidget(app(store));
     await tester.tap(find.byKey(const ValueKey("nav_2")));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip("复制预设").first);
+    await tester.tap(find.text("德语查词"));
     await tester.pumpAndSettle();
-    expect(store.library.presets.last.name, "德语查词 副本");
+    await tester.tap(find.byKey(const ValueKey("editorCopy")));
+    await tester.pumpAndSettle();
+    expect(store.library.presets[1].name, "德语查词 副本");
+    expect(find.widgetWithText(TextField, "德语查词 副本"), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(AppSwitch).first);
     await tester.pumpAndSettle();
     expect(store.library.presets.first.enabled, isFalse);
@@ -235,14 +239,13 @@ void main() {
     expect(find.text("自动切换"), findsNothing);
     await tester.tap(find.text("移动端").last);
     await tester.pumpAndSettle();
-    expect(store.library.presets[1].rule.device, PresetDevice.mobile);
+    expect(store.library.presets[2].rule.device, PresetDevice.mobile);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    final handles = find.byIcon(Icons.drag_handle);
-    final start = tester.getCenter(handles.first);
-    final destination = tester.getCenter(handles.at(2));
+    final start = tester.getCenter(find.text("德语查句"));
+    final destination = tester.getCenter(find.text("德语查词"));
     final drag = await tester.startGesture(start);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     for (var i = 1; i <= 8; i++) {
       await drag.moveTo(Offset.lerp(start, destination, i / 8)!);
       await tester.pump(const Duration(milliseconds: 60));
@@ -468,13 +471,82 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     final api = store.library.dictionaries.single.web!.api!;
-    expect(api.manual, isFalse);
     expect(api.provider, AiService.openrouter.name);
     expect(api.model, "openai/gpt-4o-mini");
     expect(api.promptFor("Haus"), "Explain Haus");
     await tester.tap(find.text("My API"));
     await tester.pumpAndSettle();
     expect(find.text("Explain <word>"), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey("editorCopy")));
+    await tester.pumpAndSettle();
+    expect(find.text("已复制，现在编辑的是副本"), findsOneWidget);
+    expect(find.widgetWithText(TextField, "副本"), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey("formLabel")), "德中-句");
+    await tester.enterText(
+      find.byKey(const ValueKey("apiDictModelField")),
+      "gpt-6-luna",
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    List<String> shown() => [
+      for (final d in store.library.dictionaries)
+        "${d.name} [${d.label}] ${d.web!.api!.model}",
+    ];
+    const first = "My API [] openai/gpt-4o-mini";
+    const second = "My API [德中-句] gpt-6-luna";
+    expect(shown(), [first, second]);
+    expect(find.text("德中-句"), findsOneWidget);
+
+    // Hold the first one, then drag it below the second.
+    final names = find.text("My API");
+    final drag = await tester.startGesture(tester.getCenter(names.first));
+    await tester.pump(const Duration(milliseconds: 600));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, 12));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(shown(), [second, first]);
+
+    // Two columns on a wide window: onto the place it should take.
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pumpAndSettle();
+    final target = tester.getCenter(names.at(0));
+    final held = await tester.startGesture(tester.getCenter(names.at(1)));
+    await tester.pump(const Duration(milliseconds: 600));
+    final other = find.text("德中-句");
+    final before = tester.getTopLeft(other);
+    await held.moveTo(target);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // The other one has already made room.
+    final after = tester.getTopLeft(other);
+    expect(after.dx, greaterThan(before.dx + 300));
+    await held.up();
+    await tester.pump();
+    expect(tester.getTopLeft(other), after);
+    await tester.pumpAndSettle();
+    expect(shown(), [first, second]);
+
+    // A mouse needs no long press, and a click still opens the editor.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.physicalSize = const Size(1290, 800);
+    await tester.pumpAndSettle();
+    await tester.dragFrom(
+      tester.getCenter(names.at(1)),
+      tester.getCenter(names.at(0)) - tester.getCenter(names.at(1)),
+    );
+    await tester.pumpAndSettle();
+    expect(shown(), [second, first]);
+    await tester.tap(names.at(1));
+    await tester.pumpAndSettle();
+    final field = tester.getRect(find.byKey(const ValueKey("formName")));
+    final delete = tester.getRect(find.text("删除"));
+    expect(delete.right, moreOrLessEquals(field.right, epsilon: 1));
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets(
@@ -569,6 +641,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("AI 服务设置"));
     await tester.pumpAndSettle();
+    expect(find.text("本机未配置"), findsNWidgets(3));
+    await tester.tap(find.text("OpenRouter"));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey("apiTestBtn")), findsOneWidget);
     expect(find.byKey(const ValueKey("apiModelField")), findsNothing);
     expect(find.text("设为默认服务"), findsNothing);
@@ -584,8 +659,96 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey("apiTestResult")), findsNothing);
-    final saved = await profiles.read(AiService.openrouter);
+    final saved = await profiles.read("openrouter");
     expect(saved?.endpoint, AiService.openrouter.endpoint);
     expect(saved?.key, "sk-test-123");
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text("openrouter.ai"), findsOneWidget);
+  });
+
+  testWidgets("several services of one kind keep their own address and key", (
+    tester,
+  ) async {
+    screen(tester, 800, 900);
+    final profiles = _MemoryProfiles();
+    final store = MemoryLibraryStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          libraryStoreProvider.overrideWithValue(store),
+          settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+          aiProfilesProvider.overrideWithValue(profiles),
+        ],
+        child: const DictBundApp(),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("AI 服务设置"));
+    await tester.pumpAndSettle();
+
+    Future<void> enter(String key, String text) =>
+        tester.enterText(find.byKey(ValueKey(key)), text);
+    Future<void> back() async {
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
+
+    final add = find.byKey(const ValueKey("apiServiceAdd"));
+    // Opening the page and leaving again adds nothing.
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await back();
+    expect(store.library.services, AiConnection.defaults);
+
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await enter("apiNameField", "Relay");
+    await enter("apiUrlField", "https://relay.example.com/v1/chat/completions");
+    await enter("apiKeyField", "relay-key");
+    await tester.pump(const Duration(milliseconds: 400));
+    await back();
+    // Left right after typing, and without a name.
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await enter("apiUrlField", "https://studio.example.com/chat/completions");
+    await enter("apiKeyField", "studio-key");
+    await back();
+
+    final [relay, studio] = store.library.services.skip(3).toList();
+    expect(relay.name, "Relay");
+    expect(studio.name, "OpenAI 兼容接口 2");
+    expect((await profiles.read(relay.id))?.key, "relay-key");
+    expect((await profiles.read(studio.id))?.key, "studio-key");
+    expect(store.library.encode(), isNot(contains("relay-key")));
+    expect(store.library.encode(), isNot(contains("relay.example.com")));
+    expect(find.text("OpenAI 兼容接口 · relay.example.com"), findsOneWidget);
+    expect(find.text("OpenAI 兼容接口 · studio.example.com"), findsOneWidget);
+
+    final luna = DictionaryEntry(
+      id: "x",
+      name: "Luna",
+      web: WebDictionaryConfig(
+        urlTemplate: "",
+        api: WebDictionaryApi(provider: relay.id, model: "m"),
+      ),
+    );
+    final scope = tester.element(find.byType(DictBundApp));
+    final container = ProviderScope.containerOf(scope, listen: false);
+    final library = container.read(libraryProvider.notifier);
+    await library.change((l) => l.addDictionary(luna));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text("Relay"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("apiDelete")));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Luna"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("apiDeleteConfirm")));
+    await tester.pumpAndSettle();
+    expect(store.library.service(relay.id), isNull);
+    expect(await profiles.read(relay.id), isNull);
+    expect((await profiles.read(studio.id))?.key, "studio-key");
   });
 }

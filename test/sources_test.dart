@@ -14,10 +14,10 @@ class _Profiles implements AiProfiles {
   final String endpoint;
   _Profiles(this.endpoint);
   @override
-  Future<AiProfile?> read(AiService service) async =>
+  Future<AiProfile?> read(String id) async =>
       AiProfile(endpoint, "local-test-key");
   @override
-  Future<void> save(AiService service, AiProfile? profile) =>
+  Future<void> save(String id, AiProfile? profile) =>
       throw UnimplementedError();
 }
 
@@ -327,7 +327,6 @@ void main() {
         provider: "deepseek",
         model: "deepseek-chat",
         prompt: "Define <word>",
-        translationPrompt: "Translate <word>",
       );
       expect(await AiRequest(profiles).lookup(api, "Haus"), "房子");
 
@@ -338,7 +337,7 @@ void main() {
       ]).toList();
       expect(chunks, ["早", "上好"]);
 
-      expect(received, ["Define Haus", "Translate Guten Morgen"]);
+      expect(received, ["Define Haus", "Define Guten Morgen"]);
       expect(jsonEncode(api.toJson()), isNot(contains("local-test-key")));
       expect(AiProfile.validEndpoint("http://example.org"), isFalse);
       await expectLater(

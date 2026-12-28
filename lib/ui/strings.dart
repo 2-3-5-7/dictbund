@@ -52,6 +52,12 @@ class Strings {
   final String apiSettings;
   final String service;
   final String serviceCustom;
+  final String serviceName;
+  final String serviceType;
+  final String serviceAdd;
+  final String serviceNotSet;
+  final String serviceMissing;
+  final String Function(List<String> names) serviceInUse;
   final String apiUrl;
   final String endpointHelp;
   final String apiModel;
@@ -81,15 +87,15 @@ class Strings {
   final String apiCopied;
   final String apiEditSend;
   final String apiResetChat;
-  final String apiWordSection;
-  final String apiSentenceSection;
   final String apiReasoning;
   final String apiReasoningHelp;
   final String apiReasoningAuto;
   final String apiReasoningOff;
+  final String apiReasoningMinimal;
   final String apiReasoningLow;
   final String apiReasoningMedium;
   final String apiReasoningHigh;
+  final String apiReasoningXhigh;
   final String apiExtraParams;
   final String apiExtraParamsHelp;
   final String apiExtraParamsInvalid;
@@ -122,8 +128,6 @@ class Strings {
   final String submitSelectorHelp;
   final String prompt;
   final String promptHelp;
-  final String sentencePrompt;
-  final String sentencePromptHelp;
   final String css;
   final String cssPreview;
   final String cssRulesTab;
@@ -183,9 +187,10 @@ class Strings {
   final String noPresetsTitle;
   final String noPresetsMessage;
   final String enabledPreset;
-  final String copyPreset;
+  final String duplicate;
   final String copySuffix;
   final String priorityHint;
+  final String priorityHintTouch;
   final String noMatch;
   final String unknownLanguage;
   final String device;
@@ -195,9 +200,9 @@ class Strings {
   final String inputKind;
   final String newPreset;
   final String editPreset;
-  final String textKindAny;
   final String textKindWord;
   final String textKindSentence;
+  final String duplicated;
   final String language;
   final String languageHelp;
   final String presetDictionaries;
@@ -349,6 +354,12 @@ class Strings {
     required this.apiSettings,
     required this.service,
     required this.serviceCustom,
+    required this.serviceName,
+    required this.serviceType,
+    required this.serviceAdd,
+    required this.serviceNotSet,
+    required this.serviceMissing,
+    required this.serviceInUse,
     required this.apiUrl,
     required this.endpointHelp,
     required this.apiModel,
@@ -378,15 +389,15 @@ class Strings {
     required this.apiCopied,
     required this.apiEditSend,
     required this.apiResetChat,
-    required this.apiWordSection,
-    required this.apiSentenceSection,
     required this.apiReasoning,
     required this.apiReasoningHelp,
     required this.apiReasoningAuto,
     required this.apiReasoningOff,
+    required this.apiReasoningMinimal,
     required this.apiReasoningLow,
     required this.apiReasoningMedium,
     required this.apiReasoningHigh,
+    required this.apiReasoningXhigh,
     required this.apiExtraParams,
     required this.apiExtraParamsHelp,
     required this.apiExtraParamsInvalid,
@@ -419,8 +430,6 @@ class Strings {
     required this.submitSelectorHelp,
     required this.prompt,
     required this.promptHelp,
-    required this.sentencePrompt,
-    required this.sentencePromptHelp,
     required this.css,
     required this.cssPreview,
     required this.cssRulesTab,
@@ -480,9 +489,10 @@ class Strings {
     required this.noPresetsTitle,
     required this.noPresetsMessage,
     required this.enabledPreset,
-    required this.copyPreset,
+    required this.duplicate,
     required this.copySuffix,
     required this.priorityHint,
+    required this.priorityHintTouch,
     required this.noMatch,
     required this.unknownLanguage,
     required this.device,
@@ -492,9 +502,9 @@ class Strings {
     required this.inputKind,
     required this.newPreset,
     required this.editPreset,
-    required this.textKindAny,
     required this.textKindWord,
     required this.textKindSentence,
+    required this.duplicated,
     required this.language,
     required this.languageHelp,
     required this.presetDictionaries,
@@ -649,8 +659,14 @@ class Strings {
         "开启“所有文件访问权限”后，DictBund 可直接原地读取手机目录中的 MDX/MDD 离线词典，无需复制占用双倍空间。",
     storagePermissionGrant: "去授权",
     apiSettings: "AI 服务设置",
-    service: "服务商",
+    service: "AI 服务",
     serviceCustom: "OpenAI 兼容接口",
+    serviceName: "名称",
+    serviceType: "类型",
+    serviceAdd: "添加服务",
+    serviceNotSet: "本机未配置",
+    serviceMissing: "服务已删除",
+    serviceInUse: (names) => "这些词典正在使用它，删除后要重新选择服务：${names.join("、")}",
     apiUrl: "完整请求地址",
     endpointHelp: "使用 HTTPS，或本机 HTTP。更换服务地址后请重新填写密钥。",
     apiModel: "模型名称",
@@ -661,13 +677,13 @@ class Strings {
     apiSearchModels: "搜索模型名称",
     apiNoModels: "没有匹配的模型",
     apiKey: "API 密钥",
-    keyHint: "仅保存在本机，所有使用这个服务的词典共享。",
+    keyHint: "地址和密钥仅保存在本机，不会同步。",
     apiCheck: "请检查请求地址和密钥。",
     apiSetup: "请先在 AI 服务设置中配置地址和密钥，并在词典中填写模型名称。",
     apiNetwork: "请求超时或连接失败。",
     apiResponse: "未收到可用的回复，请检查接口格式。",
     apiStorage: "无法读写本机密钥存储。",
-    apiReset: "清除此服务的配置和密钥？",
+    apiReset: "删除此服务和它的密钥？",
     apiTest: "测试连接",
     apiTesting: "测试中…",
     apiTestOk: (ms, reply) => "已连通 · ${ms}ms · $reply",
@@ -680,15 +696,15 @@ class Strings {
     apiCopied: "已复制",
     apiEditSend: "保存并重发",
     apiResetChat: "重置对话",
-    apiWordSection: "查单词",
-    apiSentenceSection: "查句子",
     apiReasoning: "推理强度",
-    apiReasoningHelp: "按服务商自动映射（OpenRouter / DeepSeek / 兼容接口）；默认则不传此参数",
+    apiReasoningHelp: "默认则不传此参数。有些模型不支持“关闭”“极低”或“超高”，报错时换一档",
     apiReasoningAuto: "默认",
     apiReasoningOff: "关闭",
+    apiReasoningMinimal: "极低",
     apiReasoningLow: "低",
     apiReasoningMedium: "中",
     apiReasoningHigh: "高",
+    apiReasoningXhigh: "超高",
     apiExtraParams: "附加请求参数（JSON，可选）",
     apiExtraParamsHelp: '如 {"provider": {"sort": "latency"}} 或 {"temperature": 0.3}，合并进请求体且优先于上方推理强度',
     apiExtraParamsInvalid: "请输入合法的 JSON 对象（以 { 开头、} 结尾）",
@@ -710,7 +726,7 @@ class Strings {
     editDictionary: "编辑词典",
     name: "名字",
     dictionaryLabel: "标签（可选）",
-    dictionaryLabelHelp: "两字简标，如 德英、英德、德德、词典、变位；仅在管理页与同预设重名时显示",
+    dictionaryLabelHelp: "当备注用，如 德中、德英-词、德德-句；只在词典管理、编辑预设和同预设重名时显示",
     urlTemplate: "查词网址",
     urlTemplateHelp: "用 <word> 代表要查的词，比如 https://www.dwds.de/wb/<word>",
     chatUrl: "聊天网页地址",
@@ -721,8 +737,6 @@ class Strings {
     submitSelectorHelp: "发送按钮的 CSS 选择器；留空就按回车发送",
     prompt: "问题模板",
     promptHelp: "用 <word> 代表要查的内容。需要指定回复语言时，直接写在模板里",
-    sentencePrompt: "句子用的问题模板",
-    sentencePromptHelp: "查整句时用这个；留空就用上面那个",
     css: "页面样式（CSS）",
     cssPreview: "实时预览 CSS",
     cssRulesTab: "规则排查",
@@ -782,9 +796,10 @@ class Strings {
     noPresetsTitle: "还没有预设",
     noPresetsMessage: "新建预设，选择词典、查询语言、类型和适用设备。",
     enabledPreset: "启用预设",
-    copyPreset: "复制预设",
+    duplicate: "复制",
     copySuffix: "副本",
     priorityHint: "拖动调整优先级。每次查询默认使用第一个匹配的预设。",
+    priorityHintTouch: "长按拖动调整优先级。每次查询默认使用第一个匹配的预设。",
     noMatch: "没有匹配的预设",
     unknownLanguage: "未识别语言",
     device: "适用设备",
@@ -794,9 +809,9 @@ class Strings {
     inputKind: "查询类型",
     newPreset: "新建预设",
     editPreset: "编辑预设",
-    textKindAny: "不限",
     textKindWord: "单词",
     textKindSentence: "句子",
+    duplicated: "已复制，现在编辑的是副本",
     language: "语言",
     languageHelp: "根据查询内容自动识别语言",
     presetDictionaries: "词典和顺序",
@@ -952,8 +967,15 @@ class Strings {
     storagePermissionNote: "Grant All Files Access so DictBund can read MDX/MDD dictionaries directly from your folders without copying large files.",
     storagePermissionGrant: "Grant access",
     apiSettings: "AI services",
-    service: "Service",
+    service: "AI service",
     serviceCustom: "OpenAI Compatible",
+    serviceName: "Name",
+    serviceType: "Type",
+    serviceAdd: "Add service",
+    serviceNotSet: "Not set up on this device",
+    serviceMissing: "Deleted service",
+    serviceInUse: (names) =>
+        "These dictionaries use it and will need another service: ${names.join(", ")}",
     apiUrl: "Full request URL",
     endpointHelp: "Use HTTPS or HTTP on localhost. Re-enter the key after changing the URL.",
     apiModel: "Model ID",
@@ -964,8 +986,7 @@ class Strings {
     apiSearchModels: "Search models",
     apiNoModels: "No matching models",
     apiKey: "API key",
-    keyHint:
-        "Saved on this device and shared by dictionaries using this service.",
+    keyHint: "The address and key stay on this device and are never synced.",
     apiCheck: "Check the URL and API key.",
     apiSetup: "Configure this service in AI settings and choose a model for this dictionary.",
     apiNetwork: "Connection failed or timed out.",
@@ -984,15 +1005,16 @@ class Strings {
     apiCopied: "Copied",
     apiEditSend: "Save & resend",
     apiResetChat: "Reset chat",
-    apiWordSection: "Word lookup",
-    apiSentenceSection: "Sentence lookup",
     apiReasoning: "Reasoning effort",
-    apiReasoningHelp: "Mapped per provider (OpenRouter, DeepSeek, OpenAI-compatible); Default omits it",
+    apiReasoningHelp:
+        "Default omits it. Not every model takes Off, Minimal or Extra high",
     apiReasoningAuto: "Default",
     apiReasoningOff: "Off",
+    apiReasoningMinimal: "Minimal",
     apiReasoningLow: "Low",
     apiReasoningMedium: "Medium",
     apiReasoningHigh: "High",
+    apiReasoningXhigh: "Extra high",
     apiExtraParams: "Extra request JSON (optional)",
     apiExtraParamsHelp: 'e.g. {"provider": {"sort": "latency"}} or {"temperature": 0.3}; merged into the request body',
     apiExtraParamsInvalid: "Enter a valid JSON object (e.g. {...})",
@@ -1014,7 +1036,7 @@ class Strings {
     editDictionary: "Edit dictionary",
     name: "Name",
     dictionaryLabel: "Label (optional)",
-    dictionaryLabelHelp: "Short tag such as DE-EN, EN-DE, Dict; shown in management and when names repeat in a preset",
+    dictionaryLabelHelp: "A short note such as DE-EN or DE-EN-words; shown when managing dictionaries and presets, and when names repeat in a preset",
     urlTemplate: "Lookup address",
     urlTemplateHelp:
         "<word> stands for the word, as in https://www.dwds.de/wb/<word>",
@@ -1027,8 +1049,6 @@ class Strings {
     submitSelectorHelp: "CSS selector of the send button; empty presses Enter",
     prompt: "Question",
     promptHelp: "Use <word> for the lookup text. Specify the reply language in the prompt if needed.",
-    sentencePrompt: "Question for sentences",
-    sentencePromptHelp: "Used for whole sentences; empty uses the one above",
     css: "Page style (CSS)",
     cssPreview: "Preview CSS",
     cssRulesTab: "Rules",
@@ -1092,9 +1112,10 @@ class Strings {
     noPresetsMessage:
         "Create a preset with dictionaries, language, query type and device.",
     enabledPreset: "Enable preset",
-    copyPreset: "Duplicate preset",
+    duplicate: "Copy",
     copySuffix: "copy",
     priorityHint: "Drag to set priority. Each lookup starts with the first matching preset.",
+    priorityHintTouch: "Long-press and drag to set priority. Each lookup starts with the first matching preset.",
     noMatch: "No matching preset",
     unknownLanguage: "Unknown language",
     device: "Device",
@@ -1104,9 +1125,9 @@ class Strings {
     inputKind: "Query type",
     newPreset: "New preset",
     editPreset: "Edit preset",
-    textKindAny: "Any",
     textKindWord: "Words",
     textKindSentence: "Sentences",
+    duplicated: "Copied; you are now editing the copy",
     language: "Language",
     languageHelp: "Language is detected from the query.",
     presetDictionaries: "Dictionaries and order",
@@ -1221,7 +1242,6 @@ class Strings {
 
 extension KindLabel on PresetTextKind {
   String label(Strings s) => switch (this) {
-    PresetTextKind.any => s.textKindAny,
     PresetTextKind.word => s.textKindWord,
     PresetTextKind.sentence => s.textKindSentence,
   };

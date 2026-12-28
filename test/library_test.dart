@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
@@ -19,6 +20,26 @@ void main() {
     File("assets/languages.json.gz").readAsBytesSync(),
   );
   group("Library", () {
+    test("services keep old files as they are and round-trip", () {
+      expect(Library.empty.toJson().containsKey("services"), isFalse);
+      expect(Library.decode("{}").services, AiConnection.defaults);
+      const relay = AiConnection(
+        id: "r",
+        name: "Relay",
+        type: AiService.custom,
+      );
+      final library = Library.empty
+          .putService(relay)
+          .removeService("openrouter");
+      final back = Library.decode(library.encode());
+      expect(back.services, library.services);
+      expect(back.service("R"), relay);
+      expect(back.defaultServiceId, "deepseek");
+      final none = back.copyWith(services: const []);
+      expect(Library.decode(none.encode()).services, isEmpty);
+      expect(none.defaultServiceId, "");
+    });
+
     test("round-trips through JSON", () {
       final library = Library.empty
           .addDictionary(web("a").copyWith(label: "德英"))
@@ -60,6 +81,28 @@ void main() {
       ]);
     });
 
+    test("dictionaries can be moved and copied", () {
+      final library = Library.empty
+          .addDictionary(web("a").copyWith(label: "德英"))
+          .addDictionary(web("b"))
+          .addDictionary(web("c"));
+      List<String> ids(Library l) => [for (final d in l.dictionaries) d.id];
+      expect(ids(library.moveDictionary("a", "c")), ["b", "c", "a"]);
+      expect(ids(library.moveDictionary("c", "a")), ["c", "a", "b"]);
+      expect(ids(library.moveDictionary("a", "gone")), ["a", "b", "c"]);
+      final source = library.dictionary("a")!;
+      final copied = library.duplicateDictionary(source, "n", "副本");
+      expect(ids(copied), ["a", "n", "b", "c"]);
+      expect(copied.dictionary("n")!.name, source.name);
+      expect(copied.dictionary("n")!.label, "德英-副本");
+      final copy = copied.dictionary("n")!;
+      final again = copied.duplicateDictionary(copy, "m", "副本");
+      expect(again.dictionary("m")!.label, "德英-副本2");
+      final plain = library.dictionary("b")!;
+      final marked = library.duplicateDictionary(plain, "n", "副本");
+      expect(marked.dictionary("n")!.label, "副本");
+    });
+
     test("removing a dictionary takes it out of presets", () {
       final library = Library.empty
           .addDictionary(web("a"))
@@ -73,7 +116,7 @@ void main() {
 
     test("legacy choices are not persisted", () {
       final library = Library.decode(
-        '{"version":1,"currentPreset":"p","presets":[{"id":"p","rule":{"auto":false}}]}',
+        '{"version":1,"currentPreset":"p","presets":[{"id":"p","rule":{"auto":false,"kind":"word"}}]}',
       );
       expect(library.presets.single.enabled, isTrue);
       expect(library.toJson(), isNot(contains("currentPreset")));
@@ -130,19 +173,12 @@ void main() {
       expect(detector.detect("Donaudampfschifffahrt"), contains("de"));
     });
 
-    test("word and sentence rules agree with chat prompts", () {
-      const chat = WebDictionaryChat(
-        inputSelector: "textarea",
-        prompt: "W",
-        translationPrompt: "S",
-      );
+    test("words and sentences are told apart by inner whitespace", () {
       for (final input in ["Hallo!", "  E-Mail  ", "你好。"]) {
         expect(PresetTextKind.forText(input), PresetTextKind.word);
-        expect(chat.promptFor(input), "W");
       }
       for (final input in ["Guten Morgen", "a\nb", "a\tb"]) {
         expect(PresetTextKind.forText(input), PresetTextKind.sentence);
-        expect(chat.promptFor(input), "S");
       }
     });
 
@@ -157,7 +193,7 @@ void main() {
       final copied = Library.empty
           .addPreset(off)
           .addPreset(pc)
-          .duplicatePreset(pc, "copy");
+          .duplicatePreset(pc, "copy-id", "copy");
       final library = Library.decode(copied.movePreset(2, 0).encode());
       expect(library.presets.first.name, "PC copy");
       expect(library.presets.first.id, isNot(pc.id));
@@ -221,44 +257,15 @@ void main() {
     });
   });
 
-  group("Dictionariez import", () {
-    const json = """
-[
-  {"dictName": "DWDS", "windowUrl": "https://www.dwds.de/wb/<word>"},
-  {"dictName": "Broken", "windowUrl": "ftp://nowhere"},
-  {"dictName": "Chat", "windowUrl": "https://chat.example.com/",
-   "inputSelector": "textarea", "prompt": "Explain <word><language>"}
-]
-""";
-
-    test("reads dictionaries and skips broken ones", () {
-      final result = parseDictionariezJson(json);
-      expect(result.dictionaries.map((d) => d.name), ["DWDS", "Chat"]);
-      expect(result.skippedInvalid, 1);
+  group("Web dictionaries", () {
+    test("prompts take the text with its spaces tidied", () {
+      final chat = WebDictionaryChat.fromJson({
+        "input": "textarea",
+        "prompt": "<word> 请用中文解释",
+      });
+      expect(chat.promptFor("Haus"), "Haus 请用中文解释");
+      expect(chat.promptFor("Wie  geht es?"), "Wie geht es? 请用中文解释");
     });
-
-    test(
-      "legacy prompt tokens disappear and explicit reply instructions remain",
-      () {
-        final chat = parseDictionariezJson(json).dictionaries.last.config.chat!;
-        expect(chat.promptFor("Haus"), "Explain Haus");
-        final saved = WebDictionaryChat.fromJson({
-          "input": "textarea",
-          "prompt": "<word><language> 请用中文解释",
-          "translationPrompt": "Translate <word><language> into English.",
-        });
-        expect(saved.promptFor("Haus"), "Haus 请用中文解释");
-        expect(
-          saved.promptFor("Wie geht es dir?"),
-          "Translate Wie geht es dir? into English.",
-        );
-        expect(
-          WebDictionaryApi.fromJson({"prompt": "<word><language>"})
-              .promptFor("Haus"),
-          "Haus",
-        );
-      },
-    );
 
     test("web queries encode spaces and punctuation", () {
       final config = WebDictionaryConfig.fromJson({

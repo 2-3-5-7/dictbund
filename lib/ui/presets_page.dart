@@ -3,6 +3,7 @@ import "dart:async";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/entry_actions.dart";
 import "package:dictbund/ui/language_picker.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/sync_page.dart";
@@ -68,7 +69,9 @@ class PresetsPage extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            s.priorityHint,
+                            dragsByLongPress
+                                ? s.priorityHintTouch
+                                : s.priorityHint,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: palette.inkSoft),
                           ),
@@ -104,7 +107,6 @@ class PresetsPage extends ConsumerWidget {
                         padding: const EdgeInsets.only(bottom: 10),
                         child: _PresetTile(
                           preset: preset,
-                          i: index,
                           dragging: true,
                           onEdit: () {},
                         ),
@@ -121,10 +123,12 @@ class PresetsPage extends ConsumerWidget {
                     constraints: const BoxConstraints(maxWidth: 760),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _PresetTile(
-                        preset: preset,
-                        i: i,
-                        onEdit: () => unawaited(_open(context, preset)),
+                      child: DragToReorder(
+                        index: i,
+                        child: _PresetTile(
+                          preset: preset,
+                          onEdit: () => unawaited(_open(context, preset)),
+                        ),
                       ),
                     ),
                   ),
@@ -137,12 +141,10 @@ class PresetsPage extends ConsumerWidget {
 
 class _PresetTile extends ConsumerWidget {
   final Preset preset;
-  final int i;
   final bool dragging;
   final VoidCallback onEdit;
   const _PresetTile({
     required this.preset,
-    required this.i,
     this.dragging = false,
     required this.onEdit,
   });
@@ -166,74 +168,48 @@ class _PresetTile extends ConsumerWidget {
               side: BorderSide(color: palette.inkSoft.withValues(alpha: 0.35)),
             )
           : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          children: [
-            MouseRegion(
-              cursor: SystemMouseCursors.grab,
-              child: ReorderableDragStartListener(
-                index: i,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 12,
-                  ),
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: 20,
-                    color: palette.inkSoft,
-                  ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onEdit,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.name,
+                      style: Theme.of(context).textTheme.bodyLarge
+                          ?.copyWith(fontWeight: FontWeight.w400),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      parts.join(" · "),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: palette.inkSoft),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            Expanded(
-              child: InkWell(
-                onTap: onEdit,
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        preset.name,
-                        style: Theme.of(context).textTheme.bodyLarge
-                            ?.copyWith(fontWeight: FontWeight.w400),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        parts.join(" · "),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: palette.inkSoft, height: 1.5),
-                      ),
-                    ],
+              const SizedBox(width: 8),
+              Semantics(
+                label: "${s.enabledPreset} ${preset.name}",
+                child: AppSwitch(
+                  value: preset.enabled,
+                  onChanged: (value) => unawaited(
+                    ref
+                        .read(libraryProvider.notifier)
+                        .change(
+                          (l) =>
+                              l.updatePreset(preset.copyWith(enabled: value)),
+                        ),
                   ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: s.copyPreset,
-              icon: const Icon(Icons.copy_outlined, size: 20),
-              onPressed: () => unawaited(
-                ref
-                    .read(libraryProvider.notifier)
-                    .change((l) => l.duplicatePreset(preset, s.copySuffix)),
-              ),
-            ),
-            Semantics(
-              label: "${s.enabledPreset} ${preset.name}",
-              child: AppSwitch(
-                value: preset.enabled,
-                onChanged: (value) => unawaited(
-                  ref
-                      .read(libraryProvider.notifier)
-                      .change(
-                        (l) => l.updatePreset(preset.copyWith(enabled: value)),
-                      ),
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -255,7 +231,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
   late String _language = widget.existing?.rule.language ?? "";
   late bool _enabled = widget.existing?.enabled ?? true;
   late PresetDevice _device = widget.existing?.rule.device ?? PresetDevice.any;
-  late PresetTextKind _kind = widget.existing?.rule.kind ?? PresetTextKind.any;
+  late PresetTextKind _kind = widget.existing?.rule.kind ?? PresetTextKind.word;
 
   /// Every dictionary: the chosen ones first, in the preset's order.
   late final List<String> _order;
@@ -388,6 +364,29 @@ class _PresetFormState extends ConsumerState<PresetForm> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Opens a copy of this preset in place of this page.
+  Future<void> _duplicate() async {
+    final s = Strings.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    _saveTimer?.cancel();
+    await _commitSave();
+    final savedId = _savedId;
+    if (savedId == null || !mounted) return;
+    final source = ref.read(libraryProvider).preset(savedId);
+    if (source == null) return;
+    final id = newId();
+    await _libraryNotifier.change(
+      (l) => l.duplicatePreset(source, id, s.copySuffix),
+    );
+    if (!mounted) return;
+    final copy = ref.read(libraryProvider).preset(id);
+    if (copy == null) return;
+    messenger.showSnackBar(SnackBar(content: Text(s.duplicated)));
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => PresetForm(existing: copy)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
@@ -399,12 +398,9 @@ class _PresetFormState extends ConsumerState<PresetForm> {
         title: Text(widget.existing == null ? s.newPreset : s.editPreset),
         actions: [
           if (_savedId != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton(
-                onPressed: () => unawaited(_delete()),
-                child: Text(s.delete),
-              ),
+            EditorActions(
+              onCopy: () => unawaited(_duplicate()),
+              onDelete: () => unawaited(_delete()),
             ),
         ],
       ),
@@ -415,7 +411,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
             sliver: SliverToBoxAdapter(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
+                  constraints: const BoxConstraints(maxWidth: editorWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -515,7 +511,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
                   color: Colors.transparent,
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 640),
+                      constraints: const BoxConstraints(maxWidth: editorWidth),
                       child: Material(
                         elevation: 3,
                         shadowColor: palette.ink.withValues(alpha: 0.16),
@@ -549,7 +545,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
                 return Center(
                   key: ValueKey(id),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
+                    constraints: const BoxConstraints(maxWidth: editorWidth),
                     child: Material(
                       color: Colors.transparent,
                       child: CheckboxListTile(

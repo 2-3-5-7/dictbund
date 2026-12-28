@@ -212,7 +212,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             service: provider,
             model: model,
             prompt: _initialPrompt,
-            options: widget.config.cacheOptionsSignatureFor(widget.word),
+            options: widget.config.cacheOptionsSignature,
           );
       if (hit != null && hit.messages.isNotEmpty) {
         _messages = List<AiMessage>.of(hit.messages);
@@ -342,7 +342,10 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     bool notify = true,
   }) {
     _request?.close();
-    final current = AiRequest(ref.read(aiProfilesProvider));
+    final current = AiRequest(
+      ref.read(aiProfilesProvider),
+      ref.read(libraryProvider).services,
+    );
     _request = current;
     final token = ++_lookupId;
 
@@ -383,7 +386,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     required bool checkCache,
   }) async {
     try {
-      final target = await current.resolve(widget.config, word: widget.word);
+      final target = await current.resolve(widget.config);
       if (!mounted || _request != current || token != _lookupId) return;
       _resolved = target;
 
@@ -393,10 +396,10 @@ class _ApiResultState extends ConsumerState<ApiResult> {
         final hit = ref
             .read(apiCacheProvider)
             .find(
-              service: target.service.name,
+              service: widget.config.provider.trim().toLowerCase(),
               model: target.model,
               prompt: _initialPrompt,
-              options: widget.config.cacheOptionsSignatureFor(widget.word),
+              options: widget.config.cacheOptionsSignature,
             );
         if (hit != null && hit.messages.isNotEmpty) {
           current.close();
@@ -478,8 +481,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       (m) => m.isAssistant && m.content.trim().isNotEmpty,
     );
     if (!hasAssistant) return;
-    final service =
-        _resolved?.service.name ?? widget.config.provider.trim().toLowerCase();
+    final service = widget.config.provider.trim().toLowerCase();
     final model = _resolved?.model ?? widget.config.model.trim();
     if (service.isEmpty || model.isEmpty) return;
     unawaited(
@@ -491,7 +493,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
             service: service,
             model: model,
             prompt: _initialPrompt,
-            options: widget.config.cacheOptionsSignatureFor(widget.word),
+            options: widget.config.cacheOptionsSignature,
             messages: messages,
           ),
     );

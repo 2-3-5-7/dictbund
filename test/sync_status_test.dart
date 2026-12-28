@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:dictbund/api/github_sync.dart";
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_diff.dart";
 import "package:dictbund/data/sync_record.dart";
@@ -95,6 +96,25 @@ void main() {
         "修改 Duden 的 CSS",
         "“德语查句”增加 Luna",
       ]);
+    });
+
+    test("covers AI services", () {
+      const relay = AiConnection(id: "r", name: "中转", type: AiService.custom);
+      final added = _base.putService(relay);
+      expect(zh(_base, added), ["新增 AI 服务“中转”"]);
+      expect(zh(added, _base), ["删除 AI 服务“中转”"]);
+      const renamed = AiConnection(
+        id: "r",
+        name: "Vertex",
+        type: AiService.custom,
+      );
+      expect(zh(added, added.putService(renamed)), ["AI 服务“中转”改名为“Vertex”"]);
+      const retyped = AiConnection(
+        id: "r",
+        name: "中转",
+        type: AiService.deepseek,
+      );
+      expect(zh(added, added.putService(retyped)), ["修改 AI 服务“中转”的类型"]);
     });
 
     test("adds the label only to shared names", () {

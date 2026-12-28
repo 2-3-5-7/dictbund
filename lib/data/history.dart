@@ -43,7 +43,9 @@ class HistoryEntry {
   factory HistoryEntry.fromJson(Map<String, dynamic> json) {
     final word = (json["word"] as String? ?? "").trim();
     final language = (json["language"] as String? ?? "").trim();
-    final kind = PresetTextKind.fromName(json["kind"] as String?);
+    final kind =
+        PresetTextKind.fromName(json["kind"] as String?) ??
+        PresetTextKind.forText(word);
     final rawKey = json["key"] as String?;
     final now = DateTime.now().toUtc();
     return HistoryEntry(
@@ -52,7 +54,7 @@ class HistoryEntry {
           : historyKeyFor(word: word, language: language, kind: kind),
       word: word,
       language: language,
-      kind: kind == PresetTextKind.any ? PresetTextKind.forText(word) : kind,
+      kind: kind,
       forms: [
         for (final f in json["forms"] as List? ?? const [])
           if (f is String && f.trim().isNotEmpty) f.trim(),
@@ -157,13 +159,10 @@ class LookupHistory {
     final cleanedOriginal = _cleanQuery(original);
     final cleanedCanonical = _cleanQuery(canonical);
     if (cleanedCanonical.isEmpty) return this;
-    final resolvedKind = kind == PresetTextKind.any
-        ? PresetTextKind.forText(cleanedCanonical)
-        : kind;
     final key = historyKeyFor(
       word: cleanedCanonical,
       language: language,
-      kind: resolvedKind,
+      kind: kind,
     );
     final now = (at ?? DateTime.now()).toUtc();
 
@@ -191,7 +190,7 @@ class LookupHistory {
           key: key,
           word: cleanedCanonical,
           language: language,
-          kind: resolvedKind,
+          kind: kind,
           forms:
               cleanedOriginal.isNotEmpty && cleanedOriginal != cleanedCanonical
               ? [cleanedOriginal]

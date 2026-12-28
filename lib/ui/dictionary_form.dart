@@ -1,6 +1,5 @@
 import "dart:async";
 
-import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/state/providers.dart";
@@ -8,6 +7,7 @@ import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/ui/source_fields.dart";
 import "package:dictbund/ui/css_code_controller.dart";
 import "package:dictbund/ui/css_workbench.dart";
+import "package:dictbund/ui/entry_actions.dart";
 import "package:path/path.dart" as p;
 import "package:dictbund/ui/strings.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -29,15 +29,17 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   bool get _isChat => widget.kind == DictionaryKind.chat;
   late WebDictionaryApi _api = _initialApi();
 
+  late final _defaultService = ref.read(libraryProvider).defaultServiceId;
+
   WebDictionaryApi _initialApi() {
     final old = _old?.api;
     if (old == null) {
-      return WebDictionaryApi(provider: AiService.openrouter.name);
+      return WebDictionaryApi(provider: _defaultService);
     }
     if (old.provider.trim().isEmpty) {
-      return old.copyWith(provider: AiService.openrouter.name, manual: false);
+      return old.copyWith(provider: _defaultService);
     }
-    return old.copyWith(manual: false);
+    return old;
   }
 
   late MdxFiles? _files = widget.existing?.mdx;
@@ -61,9 +63,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   );
   late final _submit = TextEditingController(text: _old?.chat?.submitSelector);
   late final _prompt = TextEditingController(text: _old?.chat?.prompt);
-  late final _sentencePrompt = TextEditingController(
-    text: _old?.chat?.translationPrompt,
-  );
   late final _css = CssCodeEditingController(text: _old?.css);
   late final bool _richEditor = _old?.chat?.richEditor ?? false;
   late bool _adBlock = _old?.adBlock ?? true;
@@ -78,7 +77,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     _name.addListener(_onNameChanged);
     _url.addListener(_onUrlChanged);
     _input.addListener(_onInputChanged);
-    for (final c in [_label, _submit, _prompt, _sentencePrompt, _css]) {
+    for (final c in [_label, _submit, _prompt, _css]) {
       c.addListener(_scheduleSave);
     }
   }
@@ -92,19 +91,10 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     _name.removeListener(_onNameChanged);
     _url.removeListener(_onUrlChanged);
     _input.removeListener(_onInputChanged);
-    for (final c in [_label, _submit, _prompt, _sentencePrompt, _css]) {
+    for (final c in [_label, _submit, _prompt, _css]) {
       c.removeListener(_scheduleSave);
     }
-    for (final c in [
-      _name,
-      _label,
-      _url,
-      _input,
-      _submit,
-      _prompt,
-      _sentencePrompt,
-      _css,
-    ]) {
+    for (final c in [_name, _label, _url, _input, _submit, _prompt, _css]) {
       c.dispose();
     }
     super.dispose();
@@ -154,9 +144,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                   inputSelector: _input.text.trim(),
                   submitSelector: _submit.text.trim(),
                   prompt: _prompt.text,
-                  translationPrompt: _sentencePrompt.text,
                   richEditor: _richEditor,
-                  autoSend: true,
                 )
           : null,
     );
@@ -213,10 +201,9 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                 .copyWith(
                   api: () => _api.copyWith(
                     provider: _api.provider.trim().isEmpty
-                        ? AiService.openrouter.name
+                        ? _defaultService
                         : _api.provider.trim(),
                     model: _api.model.trim(),
-                    manual: false,
                   ),
                 );
         return entry.copyWith(name: name, label: label, web: config);
@@ -284,7 +271,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
 
         final existing = _savedEntry;
         late DictionaryEntry next;
-        MdxFiles? replacedMdx;
         if (widget.kind == DictionaryKind.local) {
           if (_files == null) {
             if (mounted && (_savedEntry != null || _touchedName)) {
@@ -304,7 +290,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                 _files!,
                 existing?.mdx,
               );
-              replacedMdx = existing?.mdx;
               _files = imported;
               next = entry.copyWith(name: name, label: label, mdx: imported);
             } catch (_) {
@@ -339,9 +324,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
         await _libraryNotifier.change(
           (l) => isNew ? l.addDictionary(next) : l.updateDictionary(next),
         );
-        if (mounted && replacedMdx != null) {
-          await MdxImporter.release(replacedMdx, ref.read(libraryProvider));
-        }
         if (!_saveAgain) break;
       }
     } finally {
@@ -388,10 +370,30 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     _dirty = false;
     _saveTimer?.cancel();
     await _libraryNotifier.change((l) => l.removeDictionary(existing.id));
-    if (mounted) {
-      await MdxImporter.release(existing.mdx, ref.read(libraryProvider));
-    }
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Opens a copy of this dictionary in place of this page.
+  Future<void> _duplicate() async {
+    final s = Strings.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    _saveTimer?.cancel();
+    await _commitSave();
+    final source = _savedEntry;
+    if (source == null || !mounted) return;
+    final id = newId();
+    await _libraryNotifier.change(
+      (l) => l.duplicateDictionary(source, id, s.copySuffix),
+    );
+    if (!mounted) return;
+    final copy = ref.read(libraryProvider).dictionary(id);
+    if (copy == null) return;
+    messenger.showSnackBar(SnackBar(content: Text(s.duplicated)));
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => DictionaryForm(existing: copy, kind: copy.kind),
+      ),
+    );
   }
 
   Widget _field(
@@ -449,13 +451,11 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
         title: Text(title),
         actions: [
           if (_savedEntry != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton(
-                key: const ValueKey("formDelete"),
-                onPressed: _busy ? null : () => unawaited(_delete()),
-                child: Text(s.delete),
-              ),
+            EditorActions(
+              onCopy: widget.kind == DictionaryKind.local
+                  ? null
+                  : () => unawaited(_duplicate()),
+              onDelete: _busy ? null : () => unawaited(_delete()),
             ),
         ],
       ),
@@ -464,7 +464,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
         children: [
           Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
+              constraints: const BoxConstraints(maxWidth: editorWidth),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -528,12 +528,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                     ),
                     if (_isChat) ...[
                       _field(_prompt, s.prompt, help: s.promptHelp, lines: 2),
-                      _field(
-                        _sentencePrompt,
-                        s.sentencePrompt,
-                        help: s.sentencePromptHelp,
-                        lines: 2,
-                      ),
                       _field(
                         _input,
                         s.inputSelector,

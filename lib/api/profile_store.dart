@@ -6,6 +6,12 @@ import "package:flutter_secure_storage/flutter_secure_storage.dart";
 
 final aiProfilesProvider = Provider<AiProfiles>((_) => SecureProfiles());
 
+/// What this device holds for one service. Invalidate it after saving.
+final aiProfileProvider = FutureProvider.autoDispose.family<AiProfile?, String>(
+  (ref, id) => ref.watch(aiProfilesProvider).read(id),
+  retry: (_, _) => null,
+);
+
 /// Endpoints and tokens are device-local. An imported template can only
 /// select a named service, never redirect its token to another host.
 class SecureProfiles implements AiProfiles {
@@ -13,16 +19,16 @@ class SecureProfiles implements AiProfiles {
     wOptions: WindowsOptions(useBackwardCompatibility: false),
   );
 
-  String _id(AiService service) => "dictbund.ai.${service.name}";
+  String _key(String id) => "dictbund.ai.$id";
 
   @override
-  Future<AiProfile?> read(AiService service) async {
-    final raw = await _storage.read(key: _id(service));
+  Future<AiProfile?> read(String id) async {
+    final raw = await _storage.read(key: _key(id));
     if (raw == null) return null;
     try {
       final json = jsonDecode(raw) as Map;
       return AiProfile(
-        json["endpoint"] as String? ?? service.endpoint,
+        json["endpoint"] as String? ?? AiService.find(id)?.endpoint ?? "",
         json["key"] as String? ?? "",
       );
     } catch (_) {
@@ -32,13 +38,13 @@ class SecureProfiles implements AiProfiles {
   }
 
   @override
-  Future<void> save(AiService service, AiProfile? profile) async {
+  Future<void> save(String id, AiProfile? profile) async {
     if (profile == null) {
-      await _storage.delete(key: _id(service));
+      await _storage.delete(key: _key(id));
       return;
     }
     await _storage.write(
-      key: _id(service),
+      key: _key(id),
       value: jsonEncode({"endpoint": profile.endpoint, "key": profile.key}),
     );
   }

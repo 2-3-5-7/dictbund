@@ -87,11 +87,10 @@ class _LocalProfiles implements AiProfiles {
   _LocalProfiles(this.endpoint);
 
   @override
-  Future<AiProfile?> read(AiService service) async =>
-      AiProfile(endpoint, "local-key");
+  Future<AiProfile?> read(String id) async => AiProfile(endpoint, "local-key");
 
   @override
-  Future<void> save(AiService service, AiProfile? profile) =>
+  Future<void> save(String id, AiProfile? profile) =>
       throw UnimplementedError();
 }
 
@@ -290,7 +289,7 @@ void main() {
       );
     });
 
-    test("FileApiCacheStore round-trips multi-turn messages and legacy single-turn JSON", () async {
+    test("FileApiCacheStore round-trips multi-turn messages", () async {
       final dir = await Directory.systemTemp.createTemp("dictbund-cache-");
       addTearDown(() => dir.deleteSync(recursive: true));
       final store = FileApiCacheStore.inDirectory(dir);
@@ -317,26 +316,6 @@ void main() {
       expect(hit?.response, "房屋");
       expect(hit?.messages.length, 4);
       expect(hit?.messages.last.content, "Das Haus ist groß.");
-
-      // Legacy v1 entry (only "response", no "messages") migrates cleanly.
-      final legacy = ApiCache.fromJson({
-        "entries": [
-          {
-            "query": "Baum",
-            "service": "deepseek",
-            "model": "deepseek-chat",
-            "prompt": "Define Baum",
-            "response": "树",
-          },
-        ],
-      });
-      final legacyHit = legacy.find(
-        service: "deepseek",
-        model: "deepseek-chat",
-        prompt: "Define Baum",
-      );
-      expect(legacyHit?.messages.length, 2);
-      expect(legacyHit?.response, "树");
     });
 
     test("reasoningEffort and extraParams map per provider, protect core keys, and scope cache", () {
@@ -448,17 +427,14 @@ void main() {
         prompt: "Define <word>",
       );
       expect(plain.toJson().containsKey("reasoningEffort"), isFalse);
-      expect(plain.toJson().containsKey("sentenceReasoningEffort"), isFalse);
       expect(plain.toJson().containsKey("extraParams"), isFalse);
-      expect(plain.cacheOptionsSignatureFor("Haus"), "");
-      expect(plain.cacheOptionsSignatureFor("Das ist ein Haus."), "");
+      expect(plain.cacheOptionsSignature, "");
 
       const tunedA = WebDictionaryApi(
         provider: "openrouter",
         model: "openai/gpt-5",
         prompt: "Define <word>",
         reasoningEffort: "low",
-        sentenceReasoningEffort: "high",
         extraParams: '{"b": 2, "a": {"y": 1, "x": 0}}',
       );
       const tunedB = WebDictionaryApi(
@@ -466,18 +442,12 @@ void main() {
         model: "openai/gpt-5",
         prompt: "Define <word>",
         reasoningEffort: "low",
-        sentenceReasoningEffort: "high",
         extraParams: '{"a": {"x": 0, "y": 1}, "b": 2}',
       );
-      expect(tunedA.reasoningEffortFor("Haus"), "low");
-      expect(tunedA.reasoningEffortFor("Das ist ein Haus."), "high");
+      expect(tunedA.cacheOptionsSignature, tunedB.cacheOptionsSignature);
       expect(
-        tunedA.cacheOptionsSignatureFor("Haus"),
-        tunedB.cacheOptionsSignatureFor("Haus"),
-      );
-      expect(
-        tunedA.cacheOptionsSignatureFor("Haus"),
-        isNot(tunedA.cacheOptionsSignatureFor("Das ist ein Haus.")),
+        tunedA.copyWith(reasoningEffort: "xhigh").cacheOptionsSignature,
+        isNot(tunedA.cacheOptionsSignature),
       );
       expect(WebDictionaryApi.fromJson(tunedA.toJson()), tunedA);
 
@@ -488,7 +458,7 @@ void main() {
         service: "openrouter",
         model: "openai/gpt-5",
         prompt: "Define Haus",
-        options: tunedA.cacheOptionsSignatureFor("Haus"),
+        options: tunedA.cacheOptionsSignature,
         response: "房屋（低推理）",
       );
       expect(
@@ -505,14 +475,14 @@ void main() {
               service: "openrouter",
               model: "openai/gpt-5",
               prompt: "Define Haus",
-              options: tunedB.cacheOptionsSignatureFor("Haus"),
+              options: tunedB.cacheOptionsSignature,
             )
             ?.response,
         "房屋（低推理）",
       );
     });
 
-    test("streamChatResolved fires onThinking on reasoning SSE deltas and uses sentence effort", () async {
+    test("streaming fires onThinking on reasoning SSE deltas", () async {
       final capturedBodies = <Map<String, dynamic>>[];
       String replyFor(Map<String, dynamic> body) {
         capturedBodies.add(body);
@@ -532,11 +502,9 @@ void main() {
             provider: "openrouter",
             model: "openai/gpt-5",
             prompt: "Define <word>",
-            reasoningEffort: "low",
-            sentenceReasoningEffort: "medium",
+            reasoningEffort: "medium",
             extraParams: '{"provider":{"sort":"latency"}}',
           ),
-          word: "Ich gehe nach Hause.",
         );
         var thinkingCalls = 0;
         final chunks = await req.streamChatResolved(target, const [

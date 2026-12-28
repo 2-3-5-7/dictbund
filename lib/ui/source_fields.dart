@@ -5,6 +5,7 @@ import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/mdx/mdx_files.dart";
+import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
@@ -22,7 +23,8 @@ class ApiFields extends ConsumerStatefulWidget {
 }
 
 class _ApiFieldsState extends ConsumerState<ApiFields> {
-  static final Map<AiService, List<String>> _sessionModels = {};
+  /// Fetched model lists by address, which several services may share.
+  static final Map<String, List<String>> _sessionModels = {};
 
   late final TextEditingController _modelController = TextEditingController(
     text: widget.value.model,
@@ -38,8 +40,8 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
   ({bool ok, String text})? _testResult;
 
   String get _effectiveProvider => widget.value.provider.trim().isEmpty
-      ? AiService.openrouter.name
-      : widget.value.provider.trim();
+      ? ref.read(libraryProvider).defaultServiceId
+      : widget.value.provider.trim().toLowerCase();
 
   @override
   void didUpdateWidget(ApiFields oldWidget) {
@@ -77,16 +79,11 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
   Future<({AiService service, AiProfile profile})?> _loadValidProfile(
     Strings s,
   ) async {
-    final service = AiService.find(_effectiveProvider);
+    final service = ref.read(libraryProvider).service(_effectiveProvider);
     if (service == null) return null;
-    final profile = await ref.read(aiProfilesProvider).read(service);
-    if (profile == null || !AiProfile.validEndpoint(profile.endpoint)) {
-      return null;
-    }
-    if (profile.key.trim().isEmpty && service != AiService.custom) {
-      return null;
-    }
-    return (service: service, profile: profile);
+    final profile = await ref.read(aiProfilesProvider).read(service.id);
+    if (profile == null || !profile.usableFor(service.type)) return null;
+    return (service: service.type, profile: profile);
   }
 
   Future<void> _fetchAndPickModel({bool forceRefresh = false}) async {
@@ -98,7 +95,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
       setState(() => _fetchError = s.apiCheck);
       return;
     }
-    final cached = _sessionModels[resolved.service];
+    final cached = _sessionModels[resolved.profile.endpoint];
     if (!forceRefresh && cached != null && cached.isNotEmpty) {
       await _openModelPicker(resolved.service, resolved.profile, cached);
       return;
@@ -123,7 +120,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     try {
       final models = await req.fetchModels(service, profile);
       if (!mounted || _activeFetch != req) return null;
-      _sessionModels[service] = models;
+      _sessionModels[profile.endpoint] = models;
       if (models.isEmpty) {
         setState(() => _fetchError = s.apiNoModels);
         return null;
@@ -160,13 +157,17 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     final picked = await showDialog<String>(
       context: context,
       builder: (ctx) => _ModelPickerDialog(
-        service: service,
+        service: aiProviderLabel(
+          Strings.of(context),
+          ref.read(libraryProvider).services,
+          _effectiveProvider,
+        ),
         initialModels: initialModels,
         selectedModel: _modelController.text.trim(),
         onRefresh: () async {
           final req = AiRequest(ref.read(aiProfilesProvider));
           final fresh = await req.fetchModels(service, profile);
-          _sessionModels[service] = fresh;
+          _sessionModels[profile.endpoint] = fresh;
           return fresh;
         },
       ),
@@ -255,87 +256,12 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
     }
   }
 
-  Widget _buildPromptCard({
-    required Palette palette,
-    required Strings s,
-    required String title,
-    required Key promptKey,
-    required String promptLabel,
-    required String promptHelp,
-    required String initialPrompt,
-    required ValueChanged<String> onPromptChanged,
-    required Key reasoningKey,
-    required String reasoningValue,
-    required ValueChanged<String> onReasoningChanged,
-  }) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(
-        color: palette.raised.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: palette.ink,
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextFormField(
-            key: promptKey,
-            initialValue: initialPrompt,
-            minLines: 2,
-            maxLines: 8,
-            decoration: InputDecoration(
-              labelText: promptLabel,
-              helperText: promptHelp,
-              helperMaxLines: 3,
-            ),
-            onChanged: onPromptChanged,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            s.apiReasoning,
-            style: TextStyle(fontSize: 12, color: palette.inkSoft),
-          ),
-          const SizedBox(height: 6),
-          SegmentedButton<String>(
-            key: reasoningKey,
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 6),
-              ),
-            ),
-            segments: [
-              ButtonSegment(value: "", label: Text(s.apiReasoningAuto)),
-              ButtonSegment(value: "off", label: Text(s.apiReasoningOff)),
-              ButtonSegment(value: "low", label: Text(s.apiReasoningLow)),
-              ButtonSegment(value: "medium", label: Text(s.apiReasoningMedium)),
-              ButtonSegment(value: "high", label: Text(s.apiReasoningHigh)),
-            ],
-            selected: {reasoningValue},
-            onSelectionChanged: (selection) {
-              if (selection.isEmpty) return;
-              onReasoningChanged(selection.first);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final palette = Palette.of(context);
     final provider = _effectiveProvider;
+    final services = ref.watch(libraryProvider.select((l) => l.services));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -345,13 +271,19 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
           decoration: InputDecoration(labelText: s.service),
           isExpanded: true,
           items: [
-            for (final item in AiService.values)
+            for (final item in services)
               DropdownMenuItem(
-                value: item.name,
-                child: Text(aiServiceLabel(s, item)),
+                value: item.id,
+                child: Text(
+                  aiConnectionLabel(s, item),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            if (!AiService.values.any((v) => v.name == provider))
-              DropdownMenuItem(value: provider, child: Text(provider)),
+            if (AiConnection.find(services, provider) == null)
+              DropdownMenuItem(
+                value: provider,
+                child: Text(aiProviderLabel(s, services, provider)),
+              ),
           ],
           onChanged: (v) {
             if (v == null) return;
@@ -367,7 +299,7 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
           child: TextButton.icon(
             icon: const Icon(Icons.settings_outlined, size: 18),
             label: Text(s.apiSettings),
-            onPressed: () => openApiSettings(context, provider),
+            onPressed: () => openApiSettings(context),
           ),
         ),
         const SizedBox(height: 8),
@@ -426,60 +358,49 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
             ),
           ),
         const SizedBox(height: 18),
-        _buildPromptCard(
-          palette: palette,
-          s: s,
-          title: s.apiWordSection,
-          promptKey: const ValueKey("apiPrompt"),
-          promptLabel: s.prompt,
-          promptHelp: s.promptHelp,
-          initialPrompt: widget.value.prompt,
-          onPromptChanged: (v) => widget.onChanged(
+        TextFormField(
+          key: const ValueKey("apiPrompt"),
+          initialValue: widget.value.prompt,
+          minLines: 2,
+          maxLines: 8,
+          decoration: InputDecoration(
+            labelText: s.prompt,
+            helperText: s.promptHelp,
+            helperMaxLines: 3,
+          ),
+          onChanged: (v) => widget.onChanged(
             widget.value.copyWith(provider: provider, prompt: v),
           ),
-          reasoningKey: const ValueKey("apiReasoningField"),
-          reasoningValue: normalizeReasoningEffort(
-            widget.value.reasoningEffort,
+        ),
+        const SizedBox(height: 18),
+        DropdownButtonFormField<String>(
+          key: const ValueKey("apiReasoningField"),
+          initialValue: normalizeReasoningEffort(widget.value.reasoningEffort),
+          decoration: InputDecoration(
+            labelText: s.apiReasoning,
+            helperText: s.apiReasoningHelp,
+            helperMaxLines: 3,
           ),
-          onReasoningChanged: (v) {
+          isExpanded: true,
+          items: [
+            for (final (value, label) in [
+              ("", s.apiReasoningAuto),
+              ("off", s.apiReasoningOff),
+              ("minimal", s.apiReasoningMinimal),
+              ("low", s.apiReasoningLow),
+              ("medium", s.apiReasoningMedium),
+              ("high", s.apiReasoningHigh),
+              ("xhigh", s.apiReasoningXhigh),
+            ])
+              DropdownMenuItem(value: value, child: Text(label)),
+          ],
+          onChanged: (v) {
+            if (v == null) return;
             if (_testResult != null) setState(() => _testResult = null);
             widget.onChanged(
               widget.value.copyWith(provider: provider, reasoningEffort: v),
             );
           },
-        ),
-        const SizedBox(height: 14),
-        _buildPromptCard(
-          palette: palette,
-          s: s,
-          title: s.apiSentenceSection,
-          promptKey: const ValueKey("apiSentencePrompt"),
-          promptLabel: s.sentencePrompt,
-          promptHelp: s.sentencePromptHelp,
-          initialPrompt: widget.value.translationPrompt,
-          onPromptChanged: (v) => widget.onChanged(
-            widget.value.copyWith(provider: provider, translationPrompt: v),
-          ),
-          reasoningKey: const ValueKey("apiSentenceReasoningField"),
-          reasoningValue: normalizeReasoningEffort(
-            widget.value.sentenceReasoningEffort,
-          ),
-          onReasoningChanged: (v) {
-            if (_testResult != null) setState(() => _testResult = null);
-            widget.onChanged(
-              widget.value.copyWith(
-                provider: provider,
-                sentenceReasoningEffort: v,
-              ),
-            );
-          },
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6, left: 2),
-          child: Text(
-            s.apiReasoningHelp,
-            style: TextStyle(fontSize: 12, color: palette.inkSoft),
-          ),
         ),
         const SizedBox(height: 18),
         TextField(
@@ -582,7 +503,7 @@ class _ModelPickerDialog extends StatefulWidget {
     required this.onRefresh,
   });
 
-  final AiService service;
+  final String service;
   final List<String> initialModels;
   final String selectedModel;
   final Future<List<String>> Function() onRefresh;
@@ -644,7 +565,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
         children: [
           Expanded(
             child: Text(
-              "${s.apiPickModel} · ${aiServiceLabel(s, widget.service)}",
+              "${s.apiPickModel} · ${widget.service}",
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 16),

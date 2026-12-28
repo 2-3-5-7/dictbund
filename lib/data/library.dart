@@ -7,6 +7,7 @@
 import "dart:convert";
 import "dart:math";
 
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/web_config.dart";
 
 /// What kind of dictionary an entry is.
@@ -136,12 +137,11 @@ class DictionaryEntry {
 
 /// Which lookups a preset is for.
 enum PresetTextKind {
-  any,
   word,
   sentence;
 
-  static PresetTextKind fromName(String? name) => PresetTextKind.values
-      .firstWhere((kind) => kind.name == name, orElse: () => any);
+  static PresetTextKind? fromName(String? name) =>
+      PresetTextKind.values.where((kind) => kind.name == name).firstOrNull;
 
   static PresetTextKind forText(String text) =>
       isWebDictionarySentence(text) ? sentence : word;
@@ -158,7 +158,7 @@ class PresetRule {
 
   const PresetRule({
     this.device = PresetDevice.any,
-    this.kind = PresetTextKind.any,
+    this.kind = PresetTextKind.word,
     this.language = "",
   });
 
@@ -167,7 +167,8 @@ class PresetRule {
       (d) => d.name == json["device"],
       orElse: () => PresetDevice.any,
     ),
-    kind: PresetTextKind.fromName(json["kind"] as String?),
+    kind:
+        PresetTextKind.fromName(json["kind"] as String?) ?? PresetTextKind.word,
     language: json["language"] as String? ?? "",
   );
 
@@ -183,7 +184,7 @@ class PresetRule {
     PresetDevice platform,
   ) =>
       (device == PresetDevice.any || device == platform) &&
-      (kind == PresetTextKind.any || kind == input) &&
+      kind == input &&
       (language.isEmpty || languages.contains(language));
 
   @override
@@ -254,7 +255,14 @@ class Library {
   final List<DictionaryEntry> dictionaries;
   final List<Preset> presets;
 
-  const Library({this.dictionaries = const [], this.presets = const []});
+  /// The AI services API dictionaries can use, without address or key.
+  final List<AiConnection> services;
+
+  const Library({
+    this.dictionaries = const [],
+    this.presets = const [],
+    this.services = AiConnection.defaults,
+  });
 
   static const empty = Library();
 
@@ -271,6 +279,18 @@ class Library {
     }
     return null;
   }
+
+  AiConnection? service(String id) => AiConnection.find(services, id);
+
+  /// What a new API dictionary starts with.
+  String get defaultServiceId =>
+      (service(AiService.openrouter.name) ?? services.firstOrNull)?.id ?? "";
+
+  /// The dictionaries that ask the service [id].
+  List<DictionaryEntry> dictionariesUsing(String id) => [
+    for (final d in dictionaries)
+      if (d.web?.api?.provider.trim().toLowerCase() == id) d,
+  ];
 
   /// List order is priority. The active choice belongs only to the lookup.
   List<Preset> matchingPresets(
@@ -300,7 +320,11 @@ class Library {
         if (item is Map && item["id"] is String)
           Preset.fromJson(item.cast<String, dynamic>()),
     ];
-    return Library(dictionaries: dictionaries, presets: presets);
+    return Library(
+      dictionaries: dictionaries,
+      presets: presets,
+      services: AiConnection.listFromJson(json["services"]),
+    );
   }
 
   Map<String, dynamic> toJson() => {
@@ -308,6 +332,8 @@ class Library {
     "version": formatVersion,
     "dictionaries": [for (final d in dictionaries) d.toJson()],
     "presets": [for (final p in presets) p.toJson()],
+    if (!AiConnection.isDefaultList(services))
+      "services": [for (final s in services) s.toJson()],
   };
 
   String encode() => const JsonEncoder.withIndent(" ").convert(toJson());
@@ -318,9 +344,11 @@ class Library {
   Library copyWith({
     List<DictionaryEntry>? dictionaries,
     List<Preset>? presets,
+    List<AiConnection>? services,
   }) => Library(
     dictionaries: dictionaries ?? this.dictionaries,
     presets: presets ?? this.presets,
+    services: services ?? this.services,
   );
 
   // Changes. Each returns a new library.
@@ -331,6 +359,44 @@ class Library {
   Library updateDictionary(DictionaryEntry entry) => copyWith(
     dictionaries: [for (final d in dictionaries) d.id == entry.id ? entry : d],
   );
+
+  /// Puts the dictionary [id] where [target] is now.
+  Library moveDictionary(String id, String target) {
+    final from = dictionaries.indexWhere((d) => d.id == id);
+    final to = dictionaries.indexWhere((d) => d.id == target);
+    if (from < 0 || to < 0 || from == to) return this;
+    final next = [...dictionaries];
+    next.insert(to, next.removeAt(from));
+    return copyWith(dictionaries: next);
+  }
+
+  /// Adds a copy right after [source], in no preset yet. It keeps the name
+  /// and gets [suffix] in its label, as in "DE-EN-copy".
+  Library duplicateDictionary(
+    DictionaryEntry source,
+    String id,
+    String suffix,
+  ) {
+    final end = RegExp("(^|-)${RegExp.escape(suffix)}\\d*\$");
+    final base = source.label.replaceFirst(end, "");
+    final marked = base.isEmpty ? suffix : "$base-$suffix";
+    var label = marked;
+    var number = 2;
+    while (dictionaries.any((d) => d.name == source.name && d.label == label)) {
+      label = "$marked${number++}";
+    }
+    final at = dictionaries.indexWhere((d) => d.id == source.id);
+    final copy = DictionaryEntry(
+      id: id,
+      name: source.name,
+      label: label,
+      web: source.web,
+    );
+    return copyWith(
+      dictionaries: [...dictionaries]
+        ..insert(at < 0 ? dictionaries.length : at + 1, copy),
+    );
+  }
 
   /// Removes the dictionary and takes it out of every preset.
   Library removeDictionary(String id) => copyWith(
@@ -346,6 +412,20 @@ class Library {
               if (d != id) d,
           ],
         ),
+    ],
+  );
+
+  /// Replaces the service with the same id, or adds it at the end.
+  Library putService(AiConnection service) => copyWith(
+    services: this.service(service.id) == null
+        ? [...services, service]
+        : [for (final s in services) s.id == service.id ? service : s],
+  );
+
+  Library removeService(String id) => copyWith(
+    services: [
+      for (final s in services)
+        if (s.id != id) s,
     ],
   );
 
@@ -368,20 +448,23 @@ class Library {
     return copyWith(presets: next);
   }
 
-  Library duplicatePreset(Preset source, String suffix) {
+  /// Adds a copy right after [source], named with [suffix].
+  Library duplicatePreset(Preset source, String id, String suffix) {
     var name = "${source.name} $suffix";
     var number = 2;
     while (presets.any((p) => p.name == name)) {
       name = "${source.name} $suffix ${number++}";
     }
-    return addPreset(
-      Preset(
-        id: newId(),
-        name: name,
-        rule: source.rule,
-        enabled: source.enabled,
-        dictionaryIds: [...source.dictionaryIds],
-      ),
+    final at = presets.indexWhere((p) => p.id == source.id);
+    final copy = Preset(
+      id: id,
+      name: name,
+      rule: source.rule,
+      enabled: source.enabled,
+      dictionaryIds: [...source.dictionaryIds],
+    );
+    return copyWith(
+      presets: [...presets]..insert(at < 0 ? presets.length : at + 1, copy),
     );
   }
 }

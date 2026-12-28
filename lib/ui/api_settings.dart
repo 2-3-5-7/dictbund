@@ -1,44 +1,166 @@
+// The AI services: a list to add to, and a page for each. The list itself
+// belongs to the library; addresses and keys stay in this device's secure
+// storage.
+
 import "dart:async";
 
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
+import "package:dictbund/data/library.dart";
+import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
-String aiServiceLabel(Strings s, AiService service) => switch (service) {
+String aiTypeLabel(Strings s, AiService type) => switch (type) {
   AiService.openrouter => "OpenRouter",
   AiService.deepseek => "DeepSeek",
   AiService.custom => s.serviceCustom,
 };
 
-String aiProviderLabel(Strings s, String provider) {
-  final service = AiService.find(provider);
-  if (service != null) return aiServiceLabel(s, service);
-  return provider.trim();
+String aiConnectionLabel(Strings s, AiConnection service) =>
+    service.name.isEmpty ? aiTypeLabel(s, service.type) : service.name;
+
+/// The name of the service a dictionary uses.
+String aiProviderLabel(Strings s, List<AiConnection> services, String id) {
+  if (id.trim().isEmpty) return "";
+  final service = AiConnection.find(services, id);
+  return service == null ? s.serviceMissing : aiConnectionLabel(s, service);
 }
 
-Future<void> openApiSettings(BuildContext context, [String id = ""]) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ApiSettings(initial: AiService.find(id)),
+/// Opens the page of the service [id], or the list when there is none.
+Future<void> openApiSettings(BuildContext context, [String id = ""]) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final service = container.read(libraryProvider).service(id);
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          service == null ? const ApiSettings() : _ServicePage(service),
+    ),
+  );
+}
+
+class ApiSettings extends ConsumerWidget {
+  const ApiSettings({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = Strings.of(context);
+    final services = ref.watch(libraryProvider.select((l) => l.services));
+    return Scaffold(
+      appBar: AppBar(title: Text(s.apiSettings)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (services.isNotEmpty)
+                    Card(
+                      child: Column(
+                        children: [
+                          for (final (i, service) in services.indexed) ...[
+                            if (i > 0) const Divider(indent: 16, endIndent: 16),
+                            _ServiceTile(service, key: ValueKey(service.id)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey("apiServiceAdd"),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(s.serviceAdd),
+                      onPressed: () => unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const _ServicePage(null),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
-
-class ApiSettings extends ConsumerStatefulWidget {
-  const ApiSettings({super.key, this.initial});
-  final AiService? initial;
-  @override
-  ConsumerState<ApiSettings> createState() => _ApiSettingsState();
+  }
 }
 
-class _ApiSettingsState extends ConsumerState<ApiSettings> {
-  late final _profiles = ref.read(aiProfilesProvider);
+class _ServiceTile extends ConsumerWidget {
+  const _ServiceTile(this.service, {super.key});
+  final AiConnection service;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = Strings.of(context);
+    final stored = ref.watch(aiProfileProvider(service.id));
+    final profile = stored.value;
+    final ready = profile != null && profile.usableFor(service.type);
+    final detail = stored.isLoading
+        ? ""
+        : ready
+        ? Uri.parse(profile.endpoint).host
+        : s.serviceNotSet;
+    return ListTile(
+      title: Text(
+        aiConnectionLabel(s, service),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        [
+          if (service.name.isNotEmpty) aiTypeLabel(s, service.type),
+          detail,
+        ].join(" · "),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => unawaited(openApiSettings(context, service.id)),
+    );
+  }
+}
+
+/// One service. Null [initial] starts a new one, which joins the list once
+/// it has a name or a usable address.
+class _ServicePage extends ConsumerStatefulWidget {
+  const _ServicePage(this.initial);
+  final AiConnection? initial;
+
+  @override
+  ConsumerState<_ServicePage> createState() => _ServicePageState();
+}
+
+class _ServicePageState extends ConsumerState<_ServicePage> {
+  late final AiProfiles _profiles;
+  late final LibraryNotifier _library;
+  late final ProviderContainer _container;
+  late Strings _strings;
+
+  late final String _id = widget.initial?.id ?? newId();
+  late AiService type = widget.initial?.type ?? AiService.custom;
+  late bool _listed = widget.initial != null;
+  late final name = TextEditingController(text: widget.initial?.name);
   final url = TextEditingController(), token = TextEditingController();
-  late AiService service;
-  bool busy = true, saved = false;
+  late String _lastName;
+
+  bool busy = true;
   bool _hydrating = true;
+
+  /// The name or the kind is not in the library yet.
+  bool _infoDirty = false;
+
+  /// The address or the key is not in secure storage yet.
   bool _dirty = false;
   bool _testing = false;
   Timer? _saveTimer;
@@ -50,21 +172,29 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
   @override
   void initState() {
     super.initState();
+    _profiles = ref.read(aiProfilesProvider);
+    _library = ref.read(libraryProvider.notifier);
+    _container = ProviderScope.containerOf(context, listen: false);
+    _lastName = name.text.trim();
+    name.addListener(_onNameChanged);
     for (final c in [url, token]) {
       c.addListener(_onFieldChanged);
     }
-    unawaited(_load(widget.initial ?? AiService.openrouter));
+    unawaited(_load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _strings = Strings.of(context);
   }
 
   @override
   void dispose() {
     _saveTimer?.cancel();
     _activeTest?.close();
-    if (_dirty && !busy) {
-      _flushOnDispose();
-    }
-    for (final c in [url, token]) {
-      c.removeListener(_onFieldChanged);
+    if (!busy) _flushOnDispose();
+    for (final c in [name, url, token]) {
       c.dispose();
     }
     super.dispose();
@@ -72,9 +202,12 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
 
   AiProfile _currentProfile() => AiProfile(url.text.trim(), token.text.trim());
 
-  bool _isValid(AiService target, AiProfile profile) =>
-      AiProfile.validEndpoint(profile.endpoint) &&
-      (profile.key.isNotEmpty || target == AiService.custom);
+  void _onNameChanged() {
+    if (_hydrating || name.text.trim() == _lastName) return;
+    _lastName = name.text.trim();
+    _infoDirty = true;
+    _scheduleSave();
+  }
 
   void _onFieldChanged() {
     if (_hydrating) return;
@@ -85,120 +218,157 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
         error = null;
       });
     }
+    _scheduleSave();
+  }
+
+  void _changeType(AiService next) {
+    final suggested = url.text.trim().isEmpty || url.text == type.endpoint;
+    setState(() {
+      type = next;
+      _testResult = null;
+    });
+    _infoDirty = true;
+    if (suggested && url.text != next.endpoint) {
+      url.text = next.endpoint;
+      _onUrlEdited(next.endpoint);
+    }
+    _scheduleSave();
+  }
+
+  /// A key belongs to its address, so another address needs it again.
+  void _onUrlEdited(String value) {
+    if (savedUrl != null && value.trim() != savedUrl) {
+      token.clear();
+      savedUrl = null;
+    }
+  }
+
+  void _scheduleSave() {
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 350), () {
       if (mounted) unawaited(_persistCurrent());
     });
   }
 
-  Future<void> _load(AiService target) async {
-    _saveTimer?.cancel();
-    _activeTest?.close();
-    _activeTest = null;
-    if (!busy && _dirty) {
-      await _persistCurrent();
-    }
-    if (!mounted) return;
-    setState(() {
-      busy = true;
-      _testing = false;
-      _testResult = null;
-      error = null;
-    });
-    _hydrating = true;
+  Future<void> _load() async {
     try {
-      final data = await _profiles.read(target);
+      final data = _listed ? await _profiles.read(_id) : null;
       if (!mounted) return;
-      service = target;
-      saved = data != null;
       savedUrl = data?.endpoint;
-      url.text = savedUrl ?? target.endpoint;
+      url.text = savedUrl ?? type.endpoint;
       token.text = data?.key ?? "";
-      _dirty = false;
-      setState(() => busy = false);
     } catch (_) {
-      // Show the form with the message, so another service can be chosen or
-      // the key entered again.
-      if (mounted) {
-        service = target;
-        saved = false;
-        savedUrl = null;
-        url.text = target.endpoint;
-        token.clear();
-        _dirty = false;
-        setState(() {
-          busy = false;
-          error = Strings.of(context).apiStorage;
-        });
-      }
-    } finally {
-      _hydrating = false;
+      // Show the form with the message, so the key can be entered again.
+      if (!mounted) return;
+      url.text = type.endpoint;
+      error = _strings.apiStorage;
     }
+    _hydrating = false;
+    setState(() => busy = false);
+  }
+
+  /// What to put in the library now, or null when nothing is new.
+  AiConnection? _takeInfo() {
+    final typed = name.text.trim();
+    if (_listed && !_infoDirty) return null;
+    if (!_listed && typed.isEmpty && !_currentProfile().usableFor(type)) {
+      return null;
+    }
+    final chosen = _listed || typed.isNotEmpty ? typed : _freeName();
+    _infoDirty = false;
+    _listed = true;
+    return AiConnection(id: _id, name: chosen, type: type);
+  }
+
+  /// Empty, or a numbered name when another service already shows the name
+  /// of this kind.
+  String _freeName() {
+    final label = aiTypeLabel(_strings, type);
+    final taken = {
+      for (final service in _container.read(libraryProvider).services)
+        aiConnectionLabel(_strings, service),
+    };
+    if (!taken.contains(label)) return "";
+    var number = 2;
+    while (taken.contains("$label $number")) {
+      number++;
+    }
+    return "$label $number";
   }
 
   Future<bool> _persistCurrent() async {
-    if (busy || !_dirty) return true;
-    final target = service;
+    if (busy) return true;
+    if (_takeInfo() case final info?) {
+      unawaited(_library.change((l) => l.putService(info)));
+      if (name.text.trim() != info.name) {
+        _lastName = info.name;
+        name.text = info.name;
+      }
+      setState(() {});
+    }
+    if (!_dirty) return true;
     final profile = _currentProfile();
-    if (!_isValid(target, profile)) return false;
+    if (!profile.usableFor(type)) return false;
     _dirty = false;
     try {
-      await _profiles.save(target, profile);
-      if (mounted && service == target) {
-        setState(() {
-          saved = true;
-          savedUrl = profile.endpoint;
-        });
-      }
+      await _profiles.save(_id, profile);
+      _container.invalidate(aiProfileProvider(_id));
+      if (mounted) setState(() => savedUrl = profile.endpoint);
       return true;
     } catch (_) {
-      if (mounted) setState(() => error = Strings.of(context).apiStorage);
+      if (mounted) setState(() => error = _strings.apiStorage);
       return false;
     }
   }
 
   void _flushOnDispose() {
-    final target = service;
+    final info = _takeInfo();
     final profile = _currentProfile();
-    if (!_isValid(target, profile)) return;
-    _dirty = false;
-    unawaited(_profiles.save(target, profile));
+    final saveProfile = _dirty && profile.usableFor(type);
+    if (info == null && !saveProfile) return;
+    // Providers must not change while the page is being taken down.
+    unawaited(
+      Future(() async {
+        if (info != null) await _library.change((l) => l.putService(info));
+        if (!saveProfile) return;
+        await _profiles.save(_id, profile);
+        _container.invalidate(aiProfileProvider(_id));
+      }),
+    );
   }
 
   Future<void> _delete() async {
-    final s = Strings.of(context);
-    if (await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: Text(s.apiReset),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(s.cancel),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: Text(s.delete),
-                  ),
-                ],
-              ),
-            ) !=
-            true ||
-        !mounted) {
-      return;
-    }
+    final s = _strings;
+    final users = _container.read(libraryProvider).dictionariesUsing(_id);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.apiReset),
+        content: users.isEmpty
+            ? null
+            : Text(s.serviceInUse([for (final d in users) d.fullName])),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey("apiDeleteConfirm"),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.delete),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
     _saveTimer?.cancel();
     _activeTest?.close();
-    _dirty = false;
-    setState(() {
-      busy = true;
-      _testing = false;
-      _testResult = null;
-      error = null;
-    });
+    // Nothing on this page may be saved again from here on.
+    setState(() => busy = true);
     try {
-      await _profiles.save(service, null);
-      if (mounted) await _load(service);
+      await _profiles.save(_id, null);
+      await _library.change((l) => l.removeService(_id));
+      if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -212,9 +382,9 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
   Future<void> _testConnection() async {
     if (_testing || busy) return;
     final s = Strings.of(context);
-    final target = service;
+    final target = type;
     final profile = _currentProfile();
-    if (!_isValid(target, profile)) {
+    if (!profile.usableFor(target)) {
       setState(() => _testResult = (ok: false, text: s.apiCheck));
       return;
     }
@@ -269,9 +439,9 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
     final palette = Palette.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.apiSettings),
+        title: Text(_listed ? s.service : s.serviceAdd),
         actions: [
-          if (!busy && saved)
+          if (!busy && _listed)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: TextButton(
@@ -283,11 +453,7 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
         ],
       ),
       body: busy
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Text(error!),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
@@ -297,23 +463,31 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        TextField(
+                          key: const ValueKey("apiNameField"),
+                          controller: name,
+                          decoration: InputDecoration(
+                            labelText: s.serviceName,
+                            hintText: aiTypeLabel(s, type),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         DropdownButtonFormField<AiService>(
-                          initialValue: service,
+                          key: const ValueKey("apiTypeField"),
+                          initialValue: type,
                           isExpanded: true,
-                          decoration: InputDecoration(labelText: s.service),
+                          decoration: InputDecoration(labelText: s.serviceType),
                           items: [
                             for (final v in AiService.values)
                               DropdownMenuItem(
                                 value: v,
-                                child: Text(aiServiceLabel(s, v)),
+                                child: Text(aiTypeLabel(s, v)),
                               ),
                           ],
                           onChanged: _testing
                               ? null
                               : (v) {
-                                  if (v != null && v != service) {
-                                    unawaited(_load(v));
-                                  }
+                                  if (v != null && v != type) _changeType(v);
                                 },
                         ),
                         const SizedBox(height: 20),
@@ -326,12 +500,7 @@ class _ApiSettingsState extends ConsumerState<ApiSettings> {
                             helperText: s.endpointHelp,
                             helperMaxLines: 3,
                           ),
-                          onChanged: (value) {
-                            if (savedUrl != null && value.trim() != savedUrl) {
-                              token.clear();
-                              savedUrl = null;
-                            }
-                          },
+                          onChanged: _onUrlEdited,
                         ),
                         const SizedBox(height: 20),
                         TextField(

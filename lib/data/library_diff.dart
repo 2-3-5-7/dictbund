@@ -1,6 +1,7 @@
 // What changed between two libraries, in words short enough for the sync
 // page and for the message of a pushed commit.
 
+import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/library.dart";
 
 /// Reading a library back tidies a few fields, so both sides are compared
@@ -80,7 +81,42 @@ class _LibraryDiff {
         : _t("$shown 等 ${names.length} 本", "$shown (${names.length} in all)");
   }
 
-  List<String> describe() => [..._dictionaries(), ..._presets()];
+  List<String> describe() => [
+    ..._dictionaries(),
+    ..._presets(),
+    ..._services(),
+  ];
+
+  String _service(AiConnection service) => service.name.isNotEmpty
+      ? _clean(service.name)
+      : service.type == AiService.custom
+      ? _t("OpenAI 兼容接口", service.type.label)
+      : service.type.label;
+
+  Iterable<String> _services() sync* {
+    for (final after in to.services) {
+      final before = from.service(after.id);
+      final name = _service(after);
+      if (before == null) {
+        yield _t("新增 AI 服务“$name”", "Add AI service “$name”");
+        continue;
+      }
+      final old = _service(before);
+      if (before.type != after.type) {
+        yield _t("修改 AI 服务“$name”的类型", "Change the type of AI service “$name”");
+      } else if (old != name) {
+        yield _t(
+          "AI 服务“$old”改名为“$name”",
+          "Rename AI service “$old” to “$name”",
+        );
+      }
+    }
+    for (final before in from.services) {
+      if (to.service(before.id) != null) continue;
+      final name = _service(before);
+      yield _t("删除 AI 服务“$name”", "Remove AI service “$name”");
+    }
+  }
 
   Iterable<String> _dictionaries() sync* {
     final added = to.dictionaries.where((d) => from.dictionary(d.id) == null);
@@ -211,18 +247,11 @@ class _LibraryDiff {
     "url" => _t("网址", "address"),
     "css" => "CSS",
     "adBlock" => _t("去广告", "ad blocking"),
-    "autoDarkMode" => _t("深色模式", "dark mode"),
-    "lemma" => _t("原形查词", "base form lookup"),
     "mdx" => _t("词典文件", "files"),
-    "chat.prompt" ||
-    "chat.promptWithContext" ||
-    "chat.translationPrompt" ||
-    "api.prompt" ||
-    "api.translationPrompt" => _t("提示词", "prompt"),
-    "api.provider" => _t("服务商", "service"),
+    "chat.prompt" || "api.prompt" => _t("提示词", "prompt"),
+    "api.provider" => _t("AI 服务", "AI service"),
     "api.model" => _t("模型", "model"),
-    "api.reasoningEffort" ||
-    "api.sentenceReasoningEffort" => _t("推理强度", "reasoning effort"),
+    "api.reasoningEffort" => _t("推理强度", "reasoning effort"),
     "api.extraParams" => _t("附加请求", "extra parameters"),
     _ when key.startsWith("chat.") => _t("网页输入设置", "page input"),
     _ => _t("其他设置", "other settings"),
