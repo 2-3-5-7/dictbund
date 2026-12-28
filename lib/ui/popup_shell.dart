@@ -85,95 +85,11 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
               ),
               child: SafeArea(
                 top: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    GestureDetector(
-                      key: const ValueKey("popupDragHandle"),
-                      behavior: HitTestBehavior.opaque,
-                      onVerticalDragUpdate: (details) {
-                        if (screenHeight <= 0) return;
-                        setState(() {
-                          _fraction =
-                              (_fraction - details.delta.dy / screenHeight)
-                                  .clamp(0.18, _maxFraction);
-                        });
-                      },
-                      onVerticalDragEnd: (details) {
-                        final velocity = details.primaryVelocity ?? 0;
-                        if (velocity > 650 || _fraction < _dismissFraction) {
-                          _close();
-                          return;
-                        }
-                        if (velocity < -650) {
-                          setState(() => _fraction = _maxFraction);
-                          return;
-                        }
-                        if (_fraction < _minFraction) {
-                          setState(() => _fraction = _defaultFraction);
-                        }
-                      },
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 44,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: palette.line,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            Positioned(
-                              right: 6,
-                              top: 2,
-                              bottom: 2,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    key: const ValueKey("popupExpandBtn"),
-                                    tooltip: s.popupOpenFull,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 40,
-                                      height: 40,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    iconSize: 18,
-                                    color: palette.inkSoft,
-                                    onPressed: _openFull,
-                                    icon: const Icon(Icons.open_in_full),
-                                  ),
-                                  IconButton(
-                                    key: const ValueKey("popupCloseBtn"),
-                                    tooltip: s.cancel,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 40,
-                                      height: 40,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    iconSize: 18,
-                                    color: palette.inkSoft,
-                                    onPressed: _close,
-                                    icon: const Icon(Icons.close),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: LookupPage(
-                        onQueryChanged: (q) => _currentQuery = q,
-                        onOpenFullApp: _openFull,
-                      ),
-                    ),
-                  ],
+                child: LookupPage(
+                  onQueryChanged: (q) => _currentQuery = q,
+                  onOpenFullApp: _openFull,
+                  popupHeader: (picker) =>
+                      _header(s, palette, screenHeight, picker),
                 ),
               ),
             ),
@@ -182,4 +98,103 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
       ),
     );
   }
+
+  /// Dragging it resizes the sheet, or closes it far enough down.
+  Widget _header(
+    Strings s,
+    Palette palette,
+    double screenHeight,
+    Widget? picker,
+  ) {
+    return GestureDetector(
+      key: const ValueKey("popupDragHandle"),
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (details) {
+        if (screenHeight <= 0) return;
+        setState(() {
+          _fraction = (_fraction - details.delta.dy / screenHeight).clamp(
+            0.18,
+            _maxFraction,
+          );
+        });
+      },
+      onVerticalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity > 650 || _fraction < _dismissFraction) {
+          _close();
+          return;
+        }
+        if (velocity < -650) {
+          setState(() => _fraction = _maxFraction);
+          return;
+        }
+        if (_fraction < _minFraction) {
+          setState(() => _fraction = _defaultFraction);
+        }
+      },
+      child: SizedBox(
+        width: double.infinity,
+        height: 36,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: palette.line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            if (picker != null)
+              Positioned(left: 14, top: 4, bottom: 2, child: picker),
+            Positioned(
+              right: 6,
+              top: 0,
+              bottom: 0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _headerButton(
+                    palette,
+                    key: const ValueKey("popupExpandBtn"),
+                    tooltip: s.popupOpenFull,
+                    icon: Icons.open_in_full,
+                    onPressed: _openFull,
+                  ),
+                  _headerButton(
+                    palette,
+                    key: const ValueKey("popupCloseBtn"),
+                    tooltip: s.cancel,
+                    icon: Icons.close,
+                    onPressed: _close,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _headerButton(
+    Palette palette, {
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) => IconButton(
+    key: key,
+    tooltip: tooltip,
+    constraints: const BoxConstraints.tightFor(width: 42, height: 36),
+    style: IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    padding: EdgeInsets.zero,
+    iconSize: 18,
+    color: palette.inkSoft,
+    onPressed: onPressed,
+    icon: Icon(icon),
+  );
 }

@@ -29,7 +29,16 @@ class LookupPage extends ConsumerStatefulWidget {
 
   /// Set in the popup, which has no other pages to switch to.
   final VoidCallback? onOpenFullApp;
-  const LookupPage({super.key, this.onQueryChanged, this.onOpenFullApp});
+
+  /// The popup's own bar, shown in place of the search row. It is given the
+  /// preset picker when there is more than one preset to choose from.
+  final Widget Function(Widget? presetPicker)? popupHeader;
+  const LookupPage({
+    super.key,
+    this.onQueryChanged,
+    this.onOpenFullApp,
+    this.popupHeader,
+  });
 
   @override
   ConsumerState<LookupPage> createState() => _LookupPageState();
@@ -333,6 +342,26 @@ class _LookupPageState extends ConsumerState<LookupPage> {
               dictionaries: dictionaries,
             );
     }
+    final popupHeader = widget.popupHeader;
+    final picker = selected == null
+        ? null
+        : PresetPicker(
+            matches: matches,
+            current: selected,
+            info: info,
+            compact: popupHeader != null,
+            onSelected: (id) => setState(() => _choice = id),
+          );
+    if (popupHeader != null) {
+      return Scaffold(
+        body: Column(
+          children: [
+            popupHeader(matches.length > 1 ? picker : null),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       body: Column(
         children: [
@@ -417,15 +446,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                     ),
                   ),
                 ),
-                if (selected != null) ...[
-                  const SizedBox(width: 8),
-                  PresetPicker(
-                    matches: matches,
-                    current: selected,
-                    info: info,
-                    onSelected: (id) => setState(() => _choice = id),
-                  ),
-                ],
+                if (picker != null) ...[const SizedBox(width: 8), picker],
               ],
             ),
           ),
@@ -491,12 +512,16 @@ class PresetPicker extends StatelessWidget {
   final Preset current;
   final String info;
   final ValueChanged<String> onSelected;
+
+  /// Lower, for the popup's slim bar.
+  final bool compact;
   const PresetPicker({
     super.key,
     required this.matches,
     required this.current,
     required this.info,
     required this.onSelected,
+    this.compact = false,
   });
 
   @override
@@ -541,10 +566,12 @@ class PresetPicker extends StatelessWidget {
       ],
       child: Container(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        padding: const EdgeInsets.fromLTRB(8, 10, 4, 10),
+        padding: compact
+            ? const EdgeInsets.fromLTRB(8, 3, 4, 3)
+            : const EdgeInsets.fromLTRB(8, 10, 4, 10),
         decoration: BoxDecoration(
           color: palette.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(compact ? 9 : 14),
           border: Border.all(color: palette.line),
         ),
         child: Row(

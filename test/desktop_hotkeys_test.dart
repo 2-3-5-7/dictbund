@@ -277,6 +277,12 @@ void main() {
             dictionaryIds: ["demo"],
             rule: PresetRule(kind: PresetTextKind.word, language: "de"),
           ),
+          Preset(
+            id: "de2",
+            name: "德语备用",
+            dictionaryIds: ["demo"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+          ),
         ],
       );
       final store = MemoryLibraryStore(library);
@@ -301,12 +307,21 @@ void main() {
         find.byKey(const ValueKey("popupSheet")),
       );
       expect(sheetSize.height, inInclusiveRange(550.0, 660.0));
-      final field = tester.widget<TextField>(
-        find.byKey(const ValueKey("searchField")),
+      // One slim bar and no search row, so the result gets the height.
+      expect(find.byKey(const ValueKey("searchField")), findsNothing);
+      expect(
+        tester.getSize(find.byKey(const ValueKey("popupDragHandle"))).height,
+        36,
       );
-      expect(field.controller!.text, "gefangen");
-      // No keyboard over the result.
-      expect(field.focusNode!.hasFocus, isFalse);
+      await tester.tap(find.byKey(const ValueKey("presetPicker")));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text("德语备用").last);
+      await tester.pump();
+      // The menu closes first, then its route goes away.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text("德语备用"), findsOneWidget);
 
       // Lying flat there is less room than the usual smallest height.
       tester.view.physicalSize = const Size(800, 220);

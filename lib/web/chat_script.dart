@@ -8,7 +8,9 @@ import "dart:convert";
 ///   and reports `{event: "filled"}`, or `{event: "noInput"}` when the box
 ///   never appears.
 /// - `send(options)` makes sure the text is still there, then presses the
-///   send button (or Enter in the box) once and reports `{event: "sent"}`.
+///   send button (or Enter in the box) and reports `{event: "sent"}`. The
+///   button is pressed again, up to three times, only while the site hands
+///   the question back unsent.
 ///
 /// Reports go to the `WebDictionaryChat` JavaScript handler with the
 /// `options.token` they were started with, so the app can ignore reports
@@ -237,6 +239,29 @@ const webDictionaryChatScript = r"""
     report({ event: 'fillFailed', token: token });
   }
 
+  // A site still starting up (ChatGPT) may drop the first press and hand the
+  // question back: the text stays in the box and the button works again. A
+  // question that went through empties the box or opens its own address.
+  async function resendIfRefused(options, rich, path) {
+    var presses = 0;
+    var ready = 0;
+    for (var waited = 0; waited < 40000 && presses < 3; waited += 250) {
+      await wait(250);
+      var el = find(options.input);
+      if (!el || location.pathname !== path) return;
+      if (!holds(el, rich, options.text)) return;
+      var form = el.closest ? el.closest('form') : null;
+      var button = findAll(options.submit).filter(function (candidate) {
+        return usableSubmit(candidate, form);
+      })[0];
+      ready = button ? ready + 250 : 0;
+      if (ready < 1500) continue;
+      button.click();
+      presses++;
+      ready = 0;
+    }
+  }
+
   async function send(options) {
     var token = options.token;
     var el = find(options.input);
@@ -252,8 +277,10 @@ const webDictionaryChatScript = r"""
     if (options.submit) {
       var button = await waitForSubmit(options.submit, el, 5000);
       if (button) {
+        var path = location.pathname;
         button.click();
         report({ event: 'sent', token: token, via: 'button' });
+        await resendIfRefused(options, rich, path);
         return;
       }
     }

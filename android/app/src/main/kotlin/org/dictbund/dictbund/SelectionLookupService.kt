@@ -3,12 +3,16 @@ package org.dictbund.dictbund
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.Patterns
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -24,6 +28,7 @@ class SelectionLookupService : AccessibilityService() {
     private var scanThread: HandlerThread? = null
     private var scanner: Handler? = null
     private var button: LookupButton? = null
+    private var anchor: View? = null
 
     private var selected = ""
     private var selectedIn = ""
@@ -37,11 +42,50 @@ class SelectionLookupService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         button = LookupButton(this, onTap = ::lookUp)
+        showAnchor()
         scanThread = HandlerThread("dictbund-selection").also {
             it.start()
             scanner = Handler(it.looper)
         }
         Log.i(TAG, "connected")
+    }
+
+    /**
+     * One transparent pixel that takes no touches. Xiaomi's system freezes an
+     * app a few seconds after its last window is gone, even with no battery
+     * limits set, and a frozen service hears of no selection.
+     */
+    private fun showAnchor() {
+        if (anchor != null) return
+        val view = View(this)
+        val params = WindowManager.LayoutParams(
+            1,
+            1,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "DictBundAnchor"
+        }
+        try {
+            getSystemService(WindowManager::class.java).addView(view, params)
+            anchor = view
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "anchor could not be shown", e)
+        }
+    }
+
+    private fun hideAnchor() {
+        val view = anchor ?: return
+        anchor = null
+        try {
+            getSystemService(WindowManager::class.java).removeViewImmediate(view)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "anchor was already gone", e)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -226,6 +270,7 @@ class SelectionLookupService : AccessibilityService() {
         scanThread?.quitSafely()
         scanThread = null
         button = null
+        hideAnchor()
         super.onDestroy()
     }
 

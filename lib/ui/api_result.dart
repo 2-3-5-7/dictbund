@@ -110,7 +110,6 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   bool _streaming = false;
   bool _thinking = false;
   bool _fromCache = false;
-  bool _showFirstPrompt = false;
   Object? _error;
   int? _editingIndex;
   int _lookupId = 0;
@@ -153,7 +152,6 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       _streaming = false;
       _thinking = false;
       _fromCache = false;
-      _showFirstPrompt = false;
       _error = null;
       _editingIndex = null;
       _reportedLoadState = null;
@@ -254,10 +252,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     if (_streaming || index < 0 || index >= _messages.length) return;
     if (!_messages[index].isUser) return;
     _editController.text = _messages[index].content;
-    setState(() {
-      _editingIndex = index;
-      if (index == 0) _showFirstPrompt = true;
-    });
+    setState(() => _editingIndex = index);
   }
 
   void _cancelEdit() {
@@ -270,8 +265,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
     final prefix = _messages.sublist(0, index);
     final nextHistory = [...prefix, AiMessage.user(text)];
     setState(() => _editingIndex = null);
-    _streamHistory(nextHistory, checkCache: false, scrollToBottom: index > 0);
-    if (index == 0) _scrollToTopSoon();
+    _streamHistory(nextHistory, checkCache: false, scrollToBottom: true);
   }
 
   void _regenerateAt(int assistantIndex) {
@@ -306,7 +300,6 @@ class _ApiResultState extends ConsumerState<ApiResult> {
 
   void _resetChat() {
     if (_streaming) return;
-    _showFirstPrompt = false;
     _editingIndex = null;
     _followUpController.clear();
     _startInitial(forceRefresh: true);
@@ -660,86 +653,6 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       horizontalRuleDecoration: BoxDecoration(
         border: Border(top: BorderSide(color: p.line, width: 1)),
       ),
-    );
-  }
-
-  Widget _buildInitialPromptHeader(
-    Strings s,
-    Palette palette,
-    AiMessage message,
-  ) {
-    final editing = _editingIndex == 0;
-    if (editing) {
-      return _buildInlineEditor(s, palette, 0);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            InkWell(
-              key: const ValueKey("apiFirstPromptToggle"),
-              borderRadius: BorderRadius.circular(6),
-              onTap: () => setState(() => _showFirstPrompt = !_showFirstPrompt),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _showFirstPrompt
-                          ? Icons.expand_more
-                          : Icons.chevron_right,
-                      size: 16,
-                      color: palette.inkSoft,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      s.apiFirstPrompt,
-                      style: TextStyle(fontSize: 12, color: palette.inkSoft),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const Spacer(),
-            if (!_streaming)
-              TextButton(
-                key: const ValueKey("apiEditMsg_0"),
-                onPressed: () => _startEdit(0),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 28),
-                  foregroundColor: palette.inkSoft,
-                  textStyle: const TextStyle(fontSize: 12),
-                ),
-                child: Text(s.apiEdit),
-              ),
-          ],
-        ),
-        if (_showFirstPrompt)
-          Container(
-            margin: const EdgeInsets.only(top: 4, bottom: 10),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: palette.raised,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: palette.line),
-            ),
-            child: SelectionArea(
-              child: Text(
-                message.content,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: palette.inkSoft,
-                ),
-              ),
-            ),
-          )
-        else
-          const SizedBox(height: 6),
-      ],
     );
   }
 
@@ -1254,14 +1167,10 @@ class _ApiResultState extends ConsumerState<ApiResult> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (var i = 0; i < _messages.length; i++) ...[
-                              if (i == 0 && _messages[i].isUser)
-                                _buildInitialPromptHeader(
-                                  s,
-                                  palette,
-                                  _messages[i],
-                                )
-                              else if (_messages[i].isUser)
+                            // The first message is the dictionary's prompt,
+                            // which is changed in the dictionary settings.
+                            for (var i = 1; i < _messages.length; i++) ...[
+                              if (_messages[i].isUser)
                                 _buildFollowUpUserMessage(
                                   s,
                                   palette,

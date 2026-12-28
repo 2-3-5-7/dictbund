@@ -60,13 +60,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _setUpSelectionLookup(BuildContext context) async {
     final bridge = AndroidBridge.instance;
-    if (_selectionLookupOn) return bridge.openAccessibilitySettings();
+    final on = _selectionLookupOn;
     final s = Strings.of(context);
     final open = await showDialog<Future<void> Function()>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(s.selectionLookupTitle),
-        content: SingleChildScrollView(child: Text(s.selectionLookupHelp)),
+        content: SingleChildScrollView(
+          child: Text(on ? s.selectionLookupOnHelp : s.selectionLookupHelp),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialog).pop(bridge.openAppInfo),
@@ -75,7 +77,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           FilledButton(
             onPressed: () =>
                 Navigator.of(dialog).pop(bridge.openAccessibilitySettings),
-            child: Text(s.selectionLookupOpen),
+            child: Text(on ? s.selectionLookupSwitch : s.selectionLookupOpen),
           ),
         ],
       ),

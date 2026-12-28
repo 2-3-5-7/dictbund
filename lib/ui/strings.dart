@@ -81,7 +81,6 @@ class Strings {
   final String apiCopied;
   final String apiEditSend;
   final String apiResetChat;
-  final String apiFirstPrompt;
   final String apiWordSection;
   final String apiSentenceSection;
   final String apiReasoning;
@@ -143,6 +142,8 @@ class Strings {
   final String selectionLookupTitle;
   final String selectionLookupOn;
   final String selectionLookupOff;
+  final String selectionLookupOnHelp;
+  final String selectionLookupSwitch;
   final String selectionLookupHelp;
   final String selectionLookupAppInfo;
   final String selectionLookupOpen;
@@ -354,7 +355,6 @@ class Strings {
     required this.apiCopied,
     required this.apiEditSend,
     required this.apiResetChat,
-    required this.apiFirstPrompt,
     required this.apiWordSection,
     required this.apiSentenceSection,
     required this.apiReasoning,
@@ -416,6 +416,8 @@ class Strings {
     required this.selectionLookupTitle,
     required this.selectionLookupOn,
     required this.selectionLookupOff,
+    required this.selectionLookupOnHelp,
+    required this.selectionLookupSwitch,
     required this.selectionLookupHelp,
     required this.selectionLookupAppInfo,
     required this.selectionLookupOpen,
@@ -632,7 +634,6 @@ class Strings {
     apiCopied: "已复制",
     apiEditSend: "保存并重发",
     apiResetChat: "重置对话",
-    apiFirstPrompt: "首轮提示词",
     apiWordSection: "查单词",
     apiSentenceSection: "查句子",
     apiReasoning: "推理强度",
@@ -691,9 +692,11 @@ class Strings {
     cssEmptyRules: "暂无 CSS 规则，切换到「代码编辑」添加规则。",
     cssTempAdBlockTooltip: "调试时临时开关去广告（不修改词典保存的设置）",
     quickLookupSection: "快捷查词",
-    selectionLookupTitle: "选字查词按钮（测试）",
-    selectionLookupOn: "已开启：选中文字后，屏幕侧边显示书本按钮",
+    selectionLookupTitle: "选字查词按钮",
+    selectionLookupOn: "已开启。按钮不出现？点此查看",
     selectionLookupOff: "未开启，点此设置",
+    selectionLookupOnHelp: "如果按钮过一阵就不出现，多半是手机为了省电停掉了 DictBund。小米手机上很常见。\n\n点「应用信息」，把「省电策略」改成「无限制」，再打开「自启动」。",
+    selectionLookupSwitch: "无障碍设置",
     selectionLookupHelp: "在其他应用里选中文字后，屏幕侧边会出现书本按钮，点一下就查词。按钮可以上下拖动，也可以拖到另一侧。\n\n点「去开启」，在无障碍设置里找到「DictBund 选字查词」并打开。\n\n如果系统提示「受限设置」，点「应用信息」，在右上角菜单里允许受限设置，再回来开启。",
     selectionLookupAppInfo: "应用信息",
     selectionLookupOpen: "去开启",
@@ -911,7 +914,6 @@ class Strings {
     apiCopied: "Copied",
     apiEditSend: "Save & resend",
     apiResetChat: "Reset chat",
-    apiFirstPrompt: "Initial prompt",
     apiWordSection: "Word lookup",
     apiSentenceSection: "Sentence lookup",
     apiReasoning: "Reasoning effort",
@@ -972,9 +974,11 @@ class Strings {
     cssEmptyRules: "No CSS rules yet. Switch to Code to add rules.",
     cssTempAdBlockTooltip: "Temporarily toggle ad blocking for preview (does not change saved dictionary setting)",
     quickLookupSection: "Quick lookup",
-    selectionLookupTitle: "Selection lookup button (test)",
-    selectionLookupOn: "On: a book button appears when you select text",
+    selectionLookupTitle: "Selection lookup button",
+    selectionLookupOn: "On. Button not appearing? Tap here",
     selectionLookupOff: "Off. Tap to set up",
+    selectionLookupOnHelp: "If the button stops appearing after a while, the phone has probably stopped DictBund to save power. This is common on Xiaomi phones.\n\nTap App info, choose no battery restrictions and turn on autostart.",
+    selectionLookupSwitch: "Accessibility",
     selectionLookupHelp: "When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up. Drag it up, down or to the other side.\n\nTap Turn on, then find DictBund selection lookup in the accessibility settings and switch it on.\n\nIf Android says the setting is restricted, tap App info, allow restricted settings in the menu at the top right, then come back.",
     selectionLookupAppInfo: "App info",
     selectionLookupOpen: "Turn on",

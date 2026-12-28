@@ -668,6 +668,8 @@ void main() {
         expect(calls, 1);
         expect(find.textContaining("Reply #1"), findsOneWidget);
         expect(find.textContaining("for Define Haus"), findsOneWidget);
+        // The prompt itself is changed in the dictionary settings, not here.
+        expect(find.byKey(const ValueKey("apiEditMsg_0")), findsNothing);
         expect(find.byKey(const ValueKey("apiCachedBadge")), findsNothing);
         expect(find.byKey(const ValueKey("apiStopBtn")), findsNothing);
         expect(cacheStore.cache.length, 1);
