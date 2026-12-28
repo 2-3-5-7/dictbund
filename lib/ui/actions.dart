@@ -18,41 +18,44 @@ void tell(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// Scans [folders] for MDX/MDD dictionaries and incrementally reconciles them
-/// into the user's [Library], preserving custom names, labels, enabled flags,
-/// and preset memberships.
+/// Looks through this device's local folders and adds the dictionaries that
+/// the library does not have yet.
 Future<void> refreshLocalFoldersAndTell(
   BuildContext context,
-  WidgetRef ref,
-  List<String> folders, {
+  WidgetRef ref, {
   bool alreadyExisted = false,
 }) async {
   // Without the permission Android shows the folders as empty.
   if (!await _ensureStoragePermission(context) || !context.mounted) return;
   final s = Strings.of(context);
-  final discovered = await MdxImporter.scanFolders(folders);
-  late LocalFolderSyncResult result;
+  final discovered = await MdxImporter.scanFolders(
+    ref.read(settingsProvider).localDictionaryFolders,
+  );
+  if (!context.mounted) return;
+  var added = 0;
   await ref.read(libraryProvider.notifier).change((library) {
-    result = MdxImporter.syncToLibrary(
-      library,
-      discovered,
-      scannedFolders: folders,
-    );
-    return result.library;
+    final next = MdxImporter.addDiscovered(library, discovered);
+    added = next.dictionaries.length - library.dictionaries.length;
+    return next;
   });
-  if (context.mounted) {
-    final message = result.changed
-        ? s.localFolderSynced(
-            result.added,
-            result.updated,
-            result.removed,
-            result.totalScanned,
-          )
-        : (alreadyExisted
-              ? s.localFolderAlreadyAdded
-              : s.localFolderUpToDate(result.totalScanned));
-    tell(context, message);
-  }
+  if (!context.mounted) return;
+  ref.invalidate(localFilesProvider);
+  final localFiles = ref.read(localFilesProvider);
+  final missing = ref
+      .read(libraryProvider)
+      .dictionaries
+      .where((d) => isMissingHere(d, localFiles))
+      .length;
+  final total = discovered.length;
+  final message = added > 0
+      ? s.localFolderSynced(added, total)
+      : (alreadyExisted
+            ? s.localFolderAlreadyAdded
+            : s.localFolderUpToDate(total));
+  tell(
+    context,
+    missing > 0 ? "$message${s.localMissingCount(missing)}" : message,
+  );
 }
 
 /// Whether local files can be read now. If not, offers to open the system
@@ -102,9 +105,7 @@ Future<void> addLocalFolderAndScan(
         .change((st) => st.withLocalDictionaryFolders([...current, folder]));
   }
   if (!context.mounted) return;
-  await refreshLocalFoldersAndTell(context, ref, [
-    folder,
-  ], alreadyExisted: already);
+  await refreshLocalFoldersAndTell(context, ref, alreadyExisted: already);
 }
 
 /// Every way to add a dictionary, each with a line on what it is.

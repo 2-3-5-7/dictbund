@@ -3,10 +3,12 @@
 // and expose a single clean Refresh button on the "Local dictionary" header.
 
 import "dart:async";
+import "dart:io";
 import "dart:math" as math;
 
 import "package:dictbund/data/ai_connection.dart";
 import "package:dictbund/data/library.dart";
+import "package:dictbund/mdx/mdx_cache.dart";
 import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/actions.dart";
@@ -18,7 +20,6 @@ import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
-import "package:path/path.dart" as p;
 
 String kindName(Strings s, DictionaryKind kind) => switch (kind) {
   DictionaryKind.web => s.kindWeb,
@@ -27,14 +28,15 @@ String kindName(Strings s, DictionaryKind kind) => switch (kind) {
   DictionaryKind.local => s.kindLocal,
 };
 
-/// The site a dictionary opens, for the line under its name.
+/// What a dictionary asks, for the line under its name: a site, or an AI
+/// service and model.
 String siteOf(
   DictionaryEntry dictionary,
   List<AiConnection> services,
   Strings s,
 ) {
   final web = dictionary.web;
-  if (web == null) return p.basename(dictionary.mdx?.path ?? "");
+  if (web == null) return "";
   if (web.api case final api?) {
     return [
       aiProviderLabel(s, services, api.provider),
@@ -111,7 +113,7 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
     if (_refreshingLocal || widget.folders.isEmpty) return;
     setState(() => _refreshingLocal = true);
     try {
-      await refreshLocalFoldersAndTell(context, ref, widget.folders);
+      await refreshLocalFoldersAndTell(context, ref);
     } finally {
       if (mounted) setState(() => _refreshingLocal = false);
     }
@@ -130,15 +132,29 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
         .change((l) => l.moveDictionary(id, target)),
   );
 
-  Widget _tile(BuildContext context, Strings s, DictionaryEntry d) => ListTile(
-    title: DictionaryTitle(name: d.name, label: d.label),
-    subtitle: Text(
+  Widget _subtitle(Strings s, DictionaryEntry d) {
+    if (d.mdx case final path?) {
+      final missing = isMissingHere(d, ref.watch(localFilesProvider));
+      return PathText(
+        path,
+        prefix: [
+          if (!d.enabled) "${s.disabled} · ",
+          if (missing) "${s.localMissing} · ",
+        ].join(),
+      );
+    }
+    return Text(
       d.enabled
           ? siteOf(d, ref.watch(libraryProvider).services, s)
           : s.disabled,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-    ),
+    );
+  }
+
+  Widget _tile(BuildContext context, Strings s, DictionaryEntry d) => ListTile(
+    title: DictionaryTitle(name: d.name, label: d.label),
+    subtitle: _subtitle(s, d),
     onTap: () => unawaited(openDictionaryForm(context, existing: d)),
     trailing: AppSwitch(
       value: d.enabled,
@@ -360,52 +376,60 @@ class _LocalFoldersDialog extends ConsumerWidget {
     String folder,
   ) async {
     final s = Strings.of(context);
-    final library = ref.read(libraryProvider);
     final folders = ref.read(settingsProvider).localDictionaryFolders;
-    final affected = [
-      for (final d in library.dictionaries)
-        if (d.mdx != null && isPathInsideFolder(d.mdx!.path, folder)) d,
+    final norm = normalizeDictionaryPath(folder);
+    final nextFolders = [
+      for (final f in folders)
+        if (normalizeDictionaryPath(f) != norm) f,
     ];
+    ref.invalidate(localFilesProvider);
+    final here = ref.read(localFilesProvider);
+    final left = MdxImporter.locate(here.keys, nextFolders);
+    final affected = {...here.keys}..removeAll(left.keys);
+    var deleteEntries = false;
     if (affected.isNotEmpty) {
-      final confirmed = await showDialog<bool>(
+      final answer = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
           title: Text(s.localFolderRemoveQuestion(folder)),
           content: Text(s.localFolderRemoveNote),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(dialog).pop(false),
+              onPressed: () => Navigator.of(dialog).pop(),
               child: Text(s.cancel),
             ),
-            FilledButton(
+            TextButton(
               onPressed: () => Navigator.of(dialog).pop(true),
-              child: Text(s.delete),
+              child: Text(s.localFolderRemoveAll),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: Text(s.localFolderRemove),
             ),
           ],
         ),
       );
-      if (confirmed != true || !context.mounted) return;
+      if (answer == null || !context.mounted) return;
+      deleteEntries = answer;
     }
-    final norm = normalizeDictionaryPath(folder);
-    final nextFolders = [
-      for (final f in folders)
-        if (normalizeDictionaryPath(f) != norm) f,
-    ];
+    final libraryNotifier = ref.read(libraryProvider.notifier);
     await ref
         .read(settingsProvider.notifier)
         .change((st) => st.withLocalDictionaryFolders(nextFolders));
-    if (affected.isNotEmpty) {
-      await ref.read(libraryProvider.notifier).change((lib) {
-        var next = lib;
-        for (final d in affected) {
-          final covered = nextFolders.any(
-            (other) => d.mdx != null && isPathInsideFolder(d.mdx!.path, other),
-          );
-          if (!covered) next = next.removeDictionary(d.id);
-        }
-        return next;
-      });
+    // A folder that is away now, as on an unplugged drive, keeps its indexes.
+    if (nextFolders.every((f) => Directory(f).existsSync())) {
+      await MdxIndexCache.shared.keepOnly([
+        for (final files in left.values) ...files.paths,
+      ]);
     }
+    if (!deleteEntries) return;
+    await libraryNotifier.change((library) {
+      var next = library;
+      for (final d in library.dictionaries) {
+        if (affected.contains(d.mdx)) next = next.removeDictionary(d.id);
+      }
+      return next;
+    });
   }
 
   @override

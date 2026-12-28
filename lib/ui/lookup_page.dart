@@ -312,9 +312,12 @@ class _LookupPageState extends ConsumerState<LookupPage> {
         ),
       );
     } else {
-      final dictionaries = selected == null
-          ? <DictionaryEntry>[]
-          : library.dictionariesFor(selected);
+      final localFiles = ref.watch(localFilesProvider);
+      final dictionaries = [
+        if (selected != null)
+          for (final d in library.dictionariesFor(selected))
+            if (!isMissingHere(d, localFiles)) d,
+      ];
       body = dictionaries.isEmpty
           ? EmptyState(
               title: selected == null ? s.noMatch : s.presetEmptyTitle,
@@ -1051,12 +1054,12 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           onLoadStateChanged: (state) => _onWebLoadState(index, state),
         );
       case DictionaryKind.local:
-        final files = dictionary.mdx;
+        final files = ref.watch(localFilesProvider)[dictionary.mdx];
         if (files == null) {
           return Center(child: Text(Strings.of(context).mdxInvalid));
         }
         return MdxResult(
-          key: ObjectKey(files),
+          key: ValueKey(files),
           word: widget.query,
           files: files,
           onLookup: widget.onLookup,

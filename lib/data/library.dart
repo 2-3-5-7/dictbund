@@ -33,34 +33,6 @@ String newId() {
   ).join();
 }
 
-class MdxFiles {
-  final String path;
-  final List<String> resources;
-  const MdxFiles(this.path, [this.resources = const []]);
-  Iterable<String> get paths => [path, ...resources];
-  Map<String, dynamic> toJson() => {"path": path, "resources": resources};
-  factory MdxFiles.fromJson(Map json) => MdxFiles(
-    json["path"] as String,
-    (json["resources"] as List? ?? const []).whereType<String>().toList(),
-  );
-
-  @override
-  bool operator ==(Object other) {
-    if (other is! MdxFiles ||
-        other.path != path ||
-        other.resources.length != resources.length) {
-      return false;
-    }
-    for (var i = 0; i < resources.length; i++) {
-      if (other.resources[i] != resources[i]) return false;
-    }
-    return true;
-  }
-
-  @override
-  int get hashCode => Object.hash(path, Object.hashAll(resources));
-}
-
 class DictionaryEntry {
   final String id;
   final String name;
@@ -73,7 +45,10 @@ class DictionaryEntry {
 
   /// Settings of a web, chat or API dictionary.
   final WebDictionaryConfig? web;
-  final MdxFiles? mdx;
+
+  /// Where a local dictionary is inside the folder added on each device, as
+  /// in "Oxford/oed.mdx". It identifies the dictionary across devices.
+  final String? mdx;
 
   const DictionaryEntry({
     required this.id,
@@ -100,9 +75,7 @@ class DictionaryEntry {
         name: json["name"] as String? ?? "",
         label: (json["label"] as String? ?? "").trim(),
         enabled: json["enabled"] as bool? ?? true,
-        mdx: json["web"] == null && json["mdx"] is Map
-            ? MdxFiles.fromJson(json["mdx"] as Map)
-            : null,
+        mdx: json["web"] == null ? json["mdx"] as String? : null,
         web: json["web"] is Map
             ? WebDictionaryConfig.fromJson(
                 (json["web"] as Map).cast<String, dynamic>(),
@@ -116,7 +89,7 @@ class DictionaryEntry {
     if (label.isNotEmpty) "label": label,
     if (!enabled) "enabled": false,
     if (web != null) "web": web!.toJson(),
-    if (mdx != null) "mdx": mdx!.toJson(),
+    if (mdx != null) "mdx": mdx,
   };
 
   DictionaryEntry copyWith({
@@ -124,14 +97,13 @@ class DictionaryEntry {
     String? label,
     bool? enabled,
     WebDictionaryConfig? web,
-    MdxFiles? mdx,
   }) => DictionaryEntry(
     id: id,
     name: name ?? this.name,
     label: label ?? this.label,
     enabled: enabled ?? this.enabled,
     web: web ?? this.web,
-    mdx: mdx ?? this.mdx,
+    mdx: mdx,
   );
 }
 
@@ -359,6 +331,13 @@ class Library {
   Library updateDictionary(DictionaryEntry entry) => copyWith(
     dictionaries: [for (final d in dictionaries) d.id == entry.id ? entry : d],
   );
+
+  /// Every dictionary in the order the dictionary list shows: by kind.
+  List<DictionaryEntry> get listedDictionaries => [
+    for (final kind in DictionaryKind.values)
+      for (final d in dictionaries)
+        if (d.kind == kind) d,
+  ];
 
   /// Puts the dictionary [id] where [target] is now.
   Library moveDictionary(String id, String target) {

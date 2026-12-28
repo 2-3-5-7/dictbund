@@ -105,12 +105,17 @@ class MdxIndexCache {
     return MdxCacheStats(count: count, bytes: bytes);
   }
 
-  Future<void> clear() async {
+  Future<void> clear() => keepOnly(const []);
+
+  /// Deletes every index but those of the dictionary files [dictPaths].
+  Future<void> keepOnly(Iterable<String> dictPaths) async {
+    final keep = {for (final path in dictPaths) cacheFileName(path)};
     final dir = await _directoryProvider();
     if (!await dir.exists()) return;
     await for (final entity in dir.list(followLinks: false)) {
       if (entity is! File) continue;
       final name = p.basename(entity.path).toLowerCase();
+      if (keep.contains(name)) continue;
       if (name.endsWith(".cidx") || name.endsWith(".cidx.tmp")) {
         try {
           await entity.delete();

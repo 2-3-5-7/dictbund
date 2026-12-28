@@ -8,6 +8,7 @@ import "package:dictbund/ui/language_picker.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -233,9 +234,10 @@ class _PresetFormState extends ConsumerState<PresetForm> {
   late PresetDevice _device = widget.existing?.rule.device ?? PresetDevice.any;
   late PresetTextKind _kind = widget.existing?.rule.kind ?? PresetTextKind.word;
 
-  /// Every dictionary: the chosen ones first, in the preset's order.
-  late final List<String> _order;
-  late final Set<String> _chosen = {...?widget.existing?.dictionaryIds};
+  final _search = TextEditingController();
+
+  /// The preset's dictionaries, in its order.
+  late final List<String> _chosen;
   String? _savedId;
   bool _dirty = false;
   bool _deleted = false;
@@ -246,12 +248,10 @@ class _PresetFormState extends ConsumerState<PresetForm> {
   void initState() {
     super.initState();
     _savedId = widget.existing?.id;
-    final all = ref.read(libraryProvider).dictionaries.map((d) => d.id);
-    _order = [
+    final library = ref.read(libraryProvider);
+    _chosen = [
       for (final id in widget.existing?.dictionaryIds ?? const <String>[])
-        if (all.contains(id)) id,
-      for (final id in all)
-        if (!_chosen.contains(id)) id,
+        if (library.dictionary(id) != null) id,
     ];
     _name.addListener(_onNameChanged);
   }
@@ -264,6 +264,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
     }
     _name.removeListener(_onNameChanged);
     _name.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -274,10 +275,7 @@ class _PresetFormState extends ConsumerState<PresetForm> {
     return Preset(
       id: id,
       name: name,
-      dictionaryIds: [
-        for (final id in _order)
-          if (_chosen.contains(id)) id,
-      ],
+      dictionaryIds: [..._chosen],
       enabled: _enabled,
       rule: PresetRule(device: _device, kind: _kind, language: _language),
     );
@@ -331,6 +329,173 @@ class _PresetFormState extends ConsumerState<PresetForm> {
         (l) => isNew ? l.addPreset(preset) : l.updatePreset(preset),
       ),
     );
+  }
+
+  void _toggle(String id) {
+    setState(() {
+      if (!_chosen.remove(id)) _chosen.add(id);
+    });
+    _saveNow();
+  }
+
+  void _clearSearch() => setState(_search.clear);
+
+  /// Why a dictionary is not shown in lookups here, or which file it is when
+  /// another local one has the same name and label.
+  String? _noteOf(DictionaryEntry d) {
+    final s = Strings.of(context);
+    if (!d.enabled) return s.disabled;
+    if (d.kind != DictionaryKind.local) return null;
+    if (isMissingHere(d, ref.watch(localFilesProvider))) return s.localMissing;
+    final twin = ref
+        .watch(libraryProvider)
+        .dictionaries
+        .any((o) => o.id != d.id && o.fullName == d.fullName && o.mdx != null);
+    return twin ? d.mdx : null;
+  }
+
+  /// One dictionary row. All rows are equally high, so that a row that moves
+  /// to the selected ones above does not shift what is on screen below it.
+  /// [index] is its place among the selected ones, if it can be dragged.
+  Widget _row(DictionaryEntry? d, {String id = "", int? index}) {
+    final title = d == null
+        ? Text(id, maxLines: 1)
+        : DictionaryTitle(name: d.name, label: d.label);
+    final note = d == null ? null : _noteOf(d);
+    return Center(
+      key: ValueKey(id),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: editorWidth),
+        child: Material(
+          color: Colors.transparent,
+          child: CheckboxListTile(
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _chosen.contains(id),
+            onChanged: (_) => _toggle(id),
+            title: note == null
+                ? title
+                : Row(
+                    children: [
+                      Expanded(child: title),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: PathText(
+                          note,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+            secondary: index == null
+                ? null
+                : MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: ReorderableDragStartListener(
+                      index: index,
+                      child: const Icon(Icons.drag_handle),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A row lifted by a drag.
+  Widget _lifted(Widget child, int index, Animation<double> animation) {
+    final palette = Palette.of(context);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: editorWidth),
+              child: Material(
+                elevation: 3,
+                shadowColor: palette.ink.withValues(alpha: 0.16),
+                color: palette.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: palette.inkSoft.withValues(alpha: 0.30),
+                  ),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+        Material(color: Colors.transparent, child: child),
+      ],
+    );
+  }
+
+  /// The selected dictionaries, then the rest in the order of the dictionary
+  /// list. A search only hides rows. Dragging waits until it is cleared, as
+  /// the places between hidden rows cannot be seen.
+  List<Widget> _dictionarySlivers(Library library) {
+    final s = Strings.of(context);
+    final theme = Theme.of(context);
+    final palette = Palette.of(context);
+    final note = theme.textTheme.bodySmall?.copyWith(color: palette.inkSoft);
+    final words = _search.text.toLowerCase().split(RegExp(r"\s+"));
+    final searching = words.any((word) => word.isNotEmpty);
+    bool matches(DictionaryEntry? d) =>
+        !searching ||
+        d != null && words.every("${d.name} ${d.label}".toLowerCase().contains);
+    final chosen = [
+      for (final id in _chosen)
+        if (matches(library.dictionary(id))) id,
+    ];
+    final others = [
+      for (final d in library.listedDictionaries)
+        if (!_chosen.contains(d.id) && matches(d)) d,
+    ];
+    const side = EdgeInsets.symmetric(horizontal: 12);
+    final heading = others.isNotEmpty
+        ? s.presetNotSelected
+        : (searching && chosen.isEmpty ? s.presetNoMatch : null);
+    return [
+      SliverPadding(
+        key: const ValueKey("presetSelected"),
+        padding: side,
+        sliver: SliverReorderableList(
+          itemCount: chosen.length,
+          prototypeItem: _row(null),
+          onReorderItem: (from, to) {
+            setState(() => _chosen.insert(to, _chosen.removeAt(from)));
+            _saveNow();
+          },
+          proxyDecorator: _lifted,
+          itemBuilder: (context, i) => _row(
+            library.dictionary(chosen[i]),
+            id: chosen[i],
+            index: searching ? null : i,
+          ),
+        ),
+      ),
+      if (heading != null)
+        SliverToBoxAdapter(
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: editorWidth),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              alignment: Alignment.centerLeft,
+              child: Text(heading, style: note),
+            ),
+          ),
+        ),
+      SliverPadding(
+        key: const ValueKey("presetOthers"),
+        padding: side.copyWith(bottom: 32),
+        sliver: SliverPrototypeExtentList.builder(
+          prototypeItem: _row(null),
+          itemCount: others.length,
+          itemBuilder: (context, i) => _row(others[i], id: others[i].id),
+        ),
+      ),
+    ];
   }
 
   Future<void> _delete() async {
@@ -393,193 +558,138 @@ class _PresetFormState extends ConsumerState<PresetForm> {
     final theme = Theme.of(context);
     final palette = Palette.of(context);
     final library = ref.watch(libraryProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.existing == null ? s.newPreset : s.editPreset),
-        actions: [
-          if (_savedId != null)
-            EditorActions(
-              onCopy: () => unawaited(_duplicate()),
-              onDelete: () => unawaited(_delete()),
-            ),
-        ],
-      ),
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            sliver: SliverToBoxAdapter(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: editorWidth),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        key: const ValueKey("presetName"),
-                        controller: _name,
-                        decoration: InputDecoration(
-                          labelText: s.name,
-                          errorText: _nameError,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(s.enabledPreset),
-                        value: _enabled,
-                        onChanged: (v) {
-                          setState(() => _enabled = v);
-                          _saveNow();
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      LanguagePicker(
-                        code: _language,
-                        onChanged: (v) {
-                          setState(() => _language = v);
-                          _saveNow();
-                        },
-                      ),
-                      const SizedBox(height: 18),
-                      Text(s.inputKind, style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      SegmentedButton<PresetTextKind>(
-                        showSelectedIcon: false,
-                        segments: [
-                          for (final kind in PresetTextKind.values)
-                            ButtonSegment(
-                              value: kind,
-                              label: Text(kind.label(s)),
-                            ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: (v) {
-                          setState(() => _kind = v.first);
-                          _saveNow();
-                        },
-                      ),
-                      const SizedBox(height: 18),
-                      Text(s.device, style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      SegmentedButton<PresetDevice>(
-                        showSelectedIcon: false,
-                        segments: [
-                          for (final device in PresetDevice.values)
-                            ButtonSegment(
-                              value: device,
-                              label: Text(device.label(s)),
-                            ),
-                        ],
-                        selected: {_device},
-                        onSelectionChanged: (v) {
-                          setState(() => _device = v.first);
-                          _saveNow();
-                        },
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        s.presetDictionaries,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        s.presetDictionariesHelp,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: palette.inkSoft,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
+    return CallbackShortcuts(
+      bindings: {
+        if (_search.text.isNotEmpty)
+          const SingleActivator(LogicalKeyboardKey.escape): _clearSearch,
+      },
+      // Keeps the focus below the shortcut after a click outside the field.
+      child: FocusScope(
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(widget.existing == null ? s.newPreset : s.editPreset),
+            actions: [
+              if (_savedId != null)
+                EditorActions(
+                  onCopy: () => unawaited(_duplicate()),
+                  onDelete: () => unawaited(_delete()),
                 ),
-              ),
-            ),
+            ],
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-            sliver: SliverReorderableList(
-              itemCount: _order.length,
-              onReorderItem: (from, to) {
-                setState(() => _order.insert(to, _order.removeAt(from)));
-                _saveNow();
-              },
-              proxyDecorator: (child, index, animation) {
-                final id = _order[index];
-                final d = library.dictionary(id);
-                return Material(
-                  color: Colors.transparent,
+          body: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                sliver: SliverToBoxAdapter(
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: editorWidth),
-                      child: Material(
-                        elevation: 3,
-                        shadowColor: palette.ink.withValues(alpha: 0.16),
-                        color: palette.surface,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(
-                            color: palette.inkSoft.withValues(alpha: 0.30),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            key: const ValueKey("presetName"),
+                            controller: _name,
+                            decoration: InputDecoration(
+                              labelText: s.name,
+                              errorText: _nameError,
+                            ),
                           ),
-                        ),
-                        child: CheckboxListTile(
-                          controlAffinity: ListTileControlAffinity.leading,
-                          value: _chosen.contains(id),
-                          onChanged: null,
-                          title: d == null
-                              ? Text(id)
-                              : DictionaryTitle(name: d.name, label: d.label),
-                          subtitle: d == null || d.enabled
-                              ? null
-                              : Text(s.disabled),
-                          secondary: const Icon(Icons.drag_handle),
-                        ),
+                          const SizedBox(height: 8),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(s.enabledPreset),
+                            value: _enabled,
+                            onChanged: (v) {
+                              setState(() => _enabled = v);
+                              _saveNow();
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          LanguagePicker(
+                            code: _language,
+                            onChanged: (v) {
+                              setState(() => _language = v);
+                              _saveNow();
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          Text(s.inputKind, style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          SegmentedButton<PresetTextKind>(
+                            showSelectedIcon: false,
+                            segments: [
+                              for (final kind in PresetTextKind.values)
+                                ButtonSegment(
+                                  value: kind,
+                                  label: Text(kind.label(s)),
+                                ),
+                            ],
+                            selected: {_kind},
+                            onSelectionChanged: (v) {
+                              setState(() => _kind = v.first);
+                              _saveNow();
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          Text(s.device, style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          SegmentedButton<PresetDevice>(
+                            showSelectedIcon: false,
+                            segments: [
+                              for (final device in PresetDevice.values)
+                                ButtonSegment(
+                                  value: device,
+                                  label: Text(device.label(s)),
+                                ),
+                            ],
+                            selected: {_device},
+                            onSelectionChanged: (v) {
+                              setState(() => _device = v.first);
+                              _saveNow();
+                            },
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            s.presetDictionaries,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s.presetDictionariesHelp,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: palette.inkSoft,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            key: const ValueKey("presetSearch"),
+                            controller: _search,
+                            autocorrect: false,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              hintText: s.presetSearchHint,
+                              isDense: true,
+                              prefixIcon: const Icon(Icons.search, size: 19),
+                              suffixIcon: _search.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.close, size: 18),
+                                      onPressed: _clearSearch,
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
-              itemBuilder: (context, i) {
-                final id = _order[i];
-                final d = library.dictionary(id);
-                return Center(
-                  key: ValueKey(id),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: editorWidth),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: CheckboxListTile(
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: _chosen.contains(id),
-                        onChanged: (on) {
-                          setState(
-                            () => on == true
-                                ? _chosen.add(id)
-                                : _chosen.remove(id),
-                          );
-                          _saveNow();
-                        },
-                        title: d == null
-                            ? Text(id)
-                            : DictionaryTitle(name: d.name, label: d.label),
-                        subtitle: d == null || d.enabled
-                            ? null
-                            : Text(s.disabled),
-                        secondary: MouseRegion(
-                          cursor: SystemMouseCursors.grab,
-                          child: ReorderableDragStartListener(
-                            index: i,
-                            child: const Icon(Icons.drag_handle),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+                ),
+              ),
+              ..._dictionarySlivers(library),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

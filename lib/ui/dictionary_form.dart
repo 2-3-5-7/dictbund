@@ -3,12 +3,10 @@ import "dart:async";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/state/providers.dart";
-import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/ui/source_fields.dart";
 import "package:dictbund/ui/css_code_controller.dart";
 import "package:dictbund/ui/css_workbench.dart";
 import "package:dictbund/ui/entry_actions.dart";
-import "package:path/path.dart" as p;
 import "package:dictbund/ui/strings.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
@@ -42,9 +40,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     return old;
   }
 
-  late MdxFiles? _files = widget.existing?.mdx;
   DictionaryEntry? _savedEntry;
-  bool _busy = false;
   bool _saving = false;
   bool _saveAgain = false;
   bool _dirty = false;
@@ -53,7 +49,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   bool _touchedUrl = false;
   bool _touchedInput = false;
   Timer? _saveTimer;
-  String? _error;
 
   late final _name = TextEditingController(text: widget.existing?.name);
   late final _label = TextEditingController(text: widget.existing?.label);
@@ -85,9 +80,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   @override
   void dispose() {
     _saveTimer?.cancel();
-    if (_dirty && !_deleted && widget.kind != DictionaryKind.local) {
-      _flushOnDispose();
-    }
+    if (_dirty && !_deleted) _flushOnDispose();
     _name.removeListener(_onNameChanged);
     _url.removeListener(_onUrlChanged);
     _input.removeListener(_onInputChanged);
@@ -184,7 +177,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     }
   }
 
-  DictionaryEntry? _buildNonLocalEntry() {
+  DictionaryEntry? _buildEntry() {
     final name = _name.text.trim();
     if (name.isEmpty) return null;
     final label = _label.text.trim();
@@ -192,7 +185,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
         _savedEntry ?? DictionaryEntry(id: newId(), name: name, label: label);
     switch (widget.kind) {
       case DictionaryKind.local:
-        return null;
+        return entry.copyWith(name: name, label: label);
       case DictionaryKind.api:
         final config =
             (_savedEntry?.web ??
@@ -260,7 +253,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
             _nameError = showNameErr ? s.nameMissing : null;
             _urlError = nextUrlErr;
             _inputError = nextInputErr;
-            _error = null;
           });
         }
 
@@ -269,51 +261,10 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
           break;
         }
 
-        final existing = _savedEntry;
-        late DictionaryEntry next;
-        if (widget.kind == DictionaryKind.local) {
-          if (_files == null) {
-            if (mounted && (_savedEntry != null || _touchedName)) {
-              setState(() => _error = s.mdxPick);
-            }
-            _dirty = false;
-            break;
-          }
-          final label = _label.text.trim();
-          final entry =
-              existing ??
-              DictionaryEntry(id: newId(), name: name, label: label);
-          if (_files != existing?.mdx) {
-            if (mounted) setState(() => _busy = true);
-            try {
-              final imported = await MdxImporter.prepare(
-                _files!,
-                existing?.mdx,
-              );
-              _files = imported;
-              next = entry.copyWith(name: name, label: label, mdx: imported);
-            } catch (_) {
-              if (mounted) {
-                setState(() {
-                  _busy = false;
-                  _error = s.mdxInvalid;
-                });
-              }
-              _dirty = false;
-              break;
-            } finally {
-              if (mounted) setState(() => _busy = false);
-            }
-          } else {
-            next = entry.copyWith(name: name, label: label, mdx: _files);
-          }
-        } else {
-          final built = _buildNonLocalEntry();
-          if (built == null) {
-            _dirty = false;
-            break;
-          }
-          next = built;
+        final next = _buildEntry();
+        if (next == null) {
+          _dirty = false;
+          break;
         }
 
         if (_deleted) break;
@@ -332,7 +283,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   }
 
   void _flushOnDispose() {
-    final next = _buildNonLocalEntry();
+    final next = _buildEntry();
     if (next == null) return;
     final isNew = _savedEntry == null;
     _savedEntry = next;
@@ -446,16 +397,20 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
             DictionaryKind.api => s.newApiDictionary,
             DictionaryKind.local => s.newLocalDictionary,
           };
+    final fileHere =
+        widget.kind == DictionaryKind.local &&
+        ref.watch(localFilesProvider).containsKey(widget.existing?.mdx);
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
         actions: [
-          if (_savedEntry != null)
+          // While its file is here, a scan would add it again.
+          if (_savedEntry != null && !fileHere)
             EditorActions(
               onCopy: widget.kind == DictionaryKind.local
                   ? null
                   : () => unawaited(_duplicate()),
-              onDelete: _busy ? null : () => unawaited(_delete()),
+              onDelete: () => unawaited(_delete()),
             ),
         ],
       ),
@@ -480,17 +435,6 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                     help: s.dictionaryLabelHelp,
                     key: const ValueKey("formLabel"),
                   ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  if (_busy) const LinearProgressIndicator(),
                   if (widget.kind == DictionaryKind.api)
                     ApiFields(
                       value: _api,
@@ -499,26 +443,20 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                         _scheduleSave();
                       },
                     )
-                  else if (widget.kind == DictionaryKind.local)
-                    MdxFields(
-                      value: _files,
-                      onError: (v) {
-                        if (mounted) setState(() => _error = v);
-                      },
-                      onChanged: (v) {
-                        if (!mounted) return;
-                        setState(() {
-                          _files = v;
-                          _error = null;
-                          if (_name.text.trim().isEmpty) {
-                            _name.text = p.basenameWithoutExtension(v.path);
-                            _nameError = null;
-                          }
-                        });
-                        _saveNow();
-                      },
-                    )
-                  else ...[
+                  else if (widget.kind == DictionaryKind.local) ...[
+                    Text(
+                      [
+                        if (!fileHere) s.localMissing,
+                        widget.existing?.mdx ?? "",
+                      ].join(" · "),
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.localFileNote,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ] else ...[
                     _field(
                       _url,
                       _isChat ? s.chatUrl : s.urlTemplate,

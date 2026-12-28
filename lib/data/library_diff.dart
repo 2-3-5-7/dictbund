@@ -238,7 +238,7 @@ class _LibraryDiff {
         fields[key] = "$value";
       }
     }
-    if (entry.mdx case final mdx?) fields["mdx"] = mdx.paths.join("\n");
+    if (entry.mdx case final mdx?) fields["mdx"] = mdx;
     return fields;
   }
 

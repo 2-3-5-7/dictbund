@@ -2,16 +2,13 @@ import "dart:async";
 
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
-import "package:dictbund/data/library.dart";
 import "package:dictbund/data/web_config.dart";
-import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
-import "package:path/path.dart" as p;
 
 class ApiFields extends ConsumerStatefulWidget {
   const ApiFields({super.key, required this.value, required this.onChanged});
@@ -673,90 +670,6 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(s.cancel),
         ),
-      ],
-    );
-  }
-}
-
-class MdxFields extends StatelessWidget {
-  const MdxFields({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    required this.onError,
-  });
-  final MdxFiles? value;
-  final ValueChanged<MdxFiles> onChanged;
-  final ValueChanged<String> onError;
-
-  Future<void> _pick(Strings s, {bool resources = false}) async {
-    try {
-      final files = await MdxImporter.pick(resources: resources);
-      if (files.isEmpty) return;
-      final mdx = files.where(
-        (f) => p.extension(f.path).toLowerCase() == ".mdx",
-      );
-      final mdd = files.where(
-        (f) => p.extension(f.path).toLowerCase() == ".mdd",
-      );
-      if (mdx.length != (resources ? 0 : 1) ||
-          mdx.length + mdd.length != files.length) {
-        onError(s.mdxPick);
-        return;
-      }
-      onChanged(
-        MdxFiles(
-          resources ? value!.path : mdx.single.path,
-          {
-            if (resources) ...value!.resources,
-            for (final f in mdd) f.path,
-          }.toList(),
-        ),
-      );
-    } catch (_) {
-      onError(s.mdxInvalid);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Strings.of(context);
-    final selected = value;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(s.mdxHint),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: () => _pick(s),
-          icon: const Icon(Icons.folder_open_outlined),
-          label: Text(s.chooseMdx),
-        ),
-        if (selected != null) ...[
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(p.basename(selected.path)),
-          ),
-          for (final file in selected.resources)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(p.basename(file)),
-              trailing: IconButton(
-                icon: const Icon(Icons.close),
-                tooltip: s.delete,
-                onPressed: () => onChanged(
-                  MdxFiles(
-                    selected.path,
-                    selected.resources.where((x) => x != file).toList(),
-                  ),
-                ),
-              ),
-            ),
-          TextButton(
-            onPressed: () => _pick(s, resources: true),
-            child: Text(s.chooseMdd),
-          ),
-        ],
       ],
     );
   }

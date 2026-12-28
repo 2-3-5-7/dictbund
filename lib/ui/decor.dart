@@ -213,6 +213,69 @@ class DictionaryTitle extends StatelessWidget {
   }
 }
 
+/// The path of a local dictionary on one line. When it is too long the front
+/// goes, as the file name says most; the pointer shows all of it.
+class PathText extends StatelessWidget {
+  final String path;
+
+  /// Shown before the path and never cut.
+  final String prefix;
+  final TextStyle? style;
+
+  const PathText(this.path, {super.key, this.prefix = "", this.style});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final painter = TextPainter(
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      );
+      final font = DefaultTextStyle.of(context).style.merge(style);
+      bool fits(String text) {
+        painter.text = TextSpan(text: text, style: font);
+        painter.layout();
+        return painter.width <= bounds.maxWidth;
+      }
+
+      var shown = "$prefix$path";
+      final cut = !fits(shown);
+      if (cut) {
+        // The longest end of the path that fits.
+        final letters = path.characters;
+        var low = 0;
+        var high = letters.length;
+        while (low < high) {
+          final middle = (low + high + 1) ~/ 2;
+          if (fits("$prefix…${letters.takeLast(middle)}")) {
+            low = middle;
+          } else {
+            high = middle - 1;
+          }
+        }
+        shown = "$prefix…${letters.takeLast(low)}";
+      }
+      painter.dispose();
+      final text = Text(
+        shown,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.clip,
+        semanticsLabel: "$prefix$path",
+      );
+      if (!cut) return text;
+      // A long press drags the row, so only the pointer opens this.
+      return Tooltip(
+        message: path,
+        triggerMode: TooltipTriggerMode.manual,
+        excludeFromSemantics: true,
+        child: text,
+      );
+    },
+  );
+}
+
 /// A calm centred message with the starburst, for pages with nothing to show
 /// yet. [actions] are full-width buttons; [footer] holds lighter inline items
 /// such as recent-lookup chips.

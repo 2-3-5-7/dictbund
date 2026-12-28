@@ -12,10 +12,13 @@ import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/ui/api_result.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/settings_page.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart";
+import "package:flutter/gestures.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -253,6 +256,213 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
     expect(store.library.presets.first.name, "德语查句");
+  });
+
+  group("preset dictionaries", () {
+    Library many() => Library(
+      dictionaries: [
+        for (var i = 0; i < 60; i++)
+          DictionaryEntry(
+            id: "d$i",
+            name: "Dict $i",
+            label: i.isEven ? "德中-词" : "德中-句",
+            enabled: i != 41,
+            web: const WebDictionaryConfig(urlTemplate: "https://a.b/<word>"),
+          ),
+      ],
+      presets: const [
+        Preset(id: "p", name: "德语", dictionaryIds: ["d5", "d3"]),
+      ],
+    );
+
+    Future<MemoryLibraryStore> open(WidgetTester tester) async {
+      screen(tester, 1000, 1200);
+      final store = MemoryLibraryStore(many());
+      await tester.pumpWidget(app(store));
+      await tester.tap(find.byKey(const ValueKey("nav_2")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("德语"));
+      await tester.pumpAndSettle();
+      return store;
+    }
+
+    Future<void> tick(WidgetTester tester, String name) async {
+      await tester.tap(find.text(name), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    double top(WidgetTester tester, String name) =>
+        tester.getTopLeft(find.text(name)).dy;
+
+    List<String> chosen(MemoryLibraryStore store) =>
+        store.library.presets.single.dictionaryIds;
+
+    testWidgets("search only hides rows, Escape clears it", (tester) async {
+      final store = await open(tester);
+      final search = find.byKey(const ValueKey("presetSearch"));
+      await tester.enterText(search, "dict 1 德中-词");
+      await tester.pumpAndSettle();
+      expect(find.text("Dict 11"), findsNothing);
+      expect(find.byIcon(Icons.drag_handle), findsNothing);
+      await tick(tester, "Dict 12");
+      await tick(tester, "Dict 14");
+      await tick(tester, "Dict 10");
+      expect(top(tester, "Dict 14"), greaterThan(top(tester, "Dict 12")));
+      expect(top(tester, "Dict 10"), greaterThan(top(tester, "Dict 14")));
+      expect(top(tester, "Dict 16"), greaterThan(top(tester, "Dict 10")));
+      await tick(tester, "Dict 14");
+      expect(top(tester, "Dict 14"), greaterThan(top(tester, "Dict 10")));
+      expect(top(tester, "Dict 14"), lessThan(top(tester, "Dict 16")));
+      expect(chosen(store), ["d5", "d3", "d12", "d10"]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+      expect(find.byIcon(Icons.drag_handle), findsNWidgets(4));
+      expect(top(tester, "Dict 10"), greaterThan(top(tester, "Dict 12")));
+      expect(top(tester, "Dict 0"), greaterThan(top(tester, "Dict 10")));
+
+      await tester.enterText(search, "nothing");
+      await tester.pumpAndSettle();
+      expect(find.text("没有匹配的词典"), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.drag_handle), findsNWidgets(4));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets("only the selected ones have an order of their own", (
+      tester,
+    ) async {
+      final store = await open(tester);
+      expect(top(tester, "Dict 3"), greaterThan(top(tester, "Dict 5")));
+      final step = top(tester, "Dict 3") - top(tester, "Dict 5");
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.drag_handle).first),
+      );
+      for (var i = 0; i < 8; i++) {
+        await drag.moveBy(Offset(0, step / 6));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(chosen(store), ["d3", "d5"]);
+      await tick(tester, "Dict 3");
+      expect(chosen(store), ["d5"]);
+      expect(top(tester, "Dict 3"), greaterThan(top(tester, "Dict 2")));
+      expect(top(tester, "Dict 4"), greaterThan(top(tester, "Dict 3")));
+    });
+
+    testWidgets("ticking far down keeps the place", (tester) async {
+      final store = await open(tester);
+      final page = find.byType(CustomScrollView).last;
+      await tester.drag(page, const Offset(0, -2200));
+      await tester.pumpAndSettle();
+      final scroll = tester.state<ScrollableState>(
+        find.descendant(of: page, matching: find.byType(Scrollable)).first,
+      );
+      final offset = scroll.position.pixels;
+      expect(find.text("Dict 5"), findsNothing);
+      for (final i in [40, 41, 42]) {
+        final next = top(tester, "Dict ${i + 1}");
+        await tick(tester, "Dict $i");
+        expect(find.text("Dict $i"), findsNothing);
+        expect(top(tester, "Dict ${i + 1}"), next);
+        expect(scroll.position.pixels, offset);
+      }
+      expect(chosen(store), ["d5", "d3", "d40", "d41", "d42"]);
+    });
+  });
+
+  testWidgets("a local dictionary without its file here is skipped", (
+    tester,
+  ) async {
+    screen(tester, 1000, 800);
+    final dir = Directory.systemTemp.createTempSync("dictbund-local-ui-");
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Directory("${dir.path}/a").createSync();
+    File("${dir.path}/a/x.mdx").writeAsStringSync("");
+    final store = MemoryLibraryStore(
+      const Library(
+        dictionaries: [
+          DictionaryEntry(id: "here", name: "Oxford", mdx: "a/x.mdx"),
+          DictionaryEntry(id: "gone", name: "Oxford", mdx: "b/x.mdx"),
+        ],
+        presets: [
+          Preset(id: "p", name: "Words", dictionaryIds: ["here", "gone"]),
+        ],
+      ),
+    );
+    final settings = AppSettings(localDictionaryFolders: [dir.path]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wordAnalyzerProvider.overrideWithValue(analyzer),
+          libraryStoreProvider.overrideWithValue(store),
+          initialLibraryProvider.overrideWithValue(store.library),
+          settingsStoreProvider.overrideWithValue(
+            MemorySettingsStore(settings),
+          ),
+          initialSettingsProvider.overrideWithValue(settings),
+        ],
+        child: const DictBundApp(),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DictBundApp)),
+    );
+    final files = container.read(localFilesProvider);
+    expect(files.keys, ["a/x.mdx"]);
+    await tester.tap(find.byKey(const ValueKey("nav_2")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Words"));
+    await tester.pumpAndSettle();
+    expect(find.text("a/x.mdx"), findsOneWidget);
+    expect(find.text("本机没有"), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("a/x.mdx"));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("editorDelete")), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("本机没有 · b/x.mdx"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("editorDelete")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, "删除"));
+    await tester.pumpAndSettle();
+    expect(store.library.dictionaries.single.id, "here");
+    expect(store.library.presets.single.dictionaryIds, ["here"]);
+  });
+
+  test("the About page shows the version in pubspec.yaml", () {
+    final pubspec = File("pubspec.yaml").readAsStringSync();
+    expect(pubspec, contains("\nversion: $appVersion+"));
+  });
+
+  testWidgets("a long path keeps its file name", (tester) async {
+    Future<void> show(double width) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            child: const PathText("Oxford/Advanced/oed.mdx", prefix: "Off · "),
+          ),
+        ),
+      ),
+    );
+    await show(700);
+    expect(find.text("Off · Oxford/Advanced/oed.mdx"), findsOneWidget);
+    expect(find.byType(Tooltip), findsNothing);
+    await show(260);
+    final text = tester.widget<Text>(find.byType(Text)).data!;
+    expect(text, startsWith("Off · …"));
+    expect(text, endsWith("/oed.mdx"));
+    expect(
+      tester.widget<Tooltip>(find.byType(Tooltip)).message,
+      "Oxford/Advanced/oed.mdx",
+    );
   });
 
   testWidgets("phone: bottom bar with four icon pages", (tester) async {

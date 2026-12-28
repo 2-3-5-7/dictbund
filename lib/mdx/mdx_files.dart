@@ -1,9 +1,9 @@
 import "dart:io";
-import "dart:typed_data";
 
 import "package:dictbund/data/library.dart";
 import "package:dict_reader/dict_reader.dart";
 import "package:file_selector/file_selector.dart";
+import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 
 String normalizeDictionaryPath(String path) {
@@ -11,64 +11,35 @@ String normalizeDictionaryPath(String path) {
   return Platform.isWindows ? normalized.toLowerCase() : normalized;
 }
 
-bool isPathInsideFolder(String filePath, String folderPath) {
-  final file = normalizeDictionaryPath(filePath);
-  final folder = normalizeDictionaryPath(folderPath);
-  if (folder.isEmpty) return false;
-  final prefix = folder.endsWith(p.separator)
-      ? folder
-      : "$folder${p.separator}";
-  return file.startsWith(prefix);
+/// The files of a local dictionary on this device.
+class MdxFiles {
+  final String path;
+  final List<String> resources;
+  const MdxFiles(this.path, [this.resources = const []]);
+  Iterable<String> get paths => [path, ...resources];
+
+  @override
+  bool operator ==(Object other) =>
+      other is MdxFiles &&
+      other.path == path &&
+      listEquals(other.resources, resources);
+
+  @override
+  int get hashCode => Object.hash(path, Object.hashAll(resources));
 }
 
 class DiscoveredMdx {
+  /// Path inside the scanned folder, see [DictionaryEntry.mdx].
   final String path;
-  final List<String> resources;
   final String suggestedName;
 
-  const DiscoveredMdx({
-    required this.path,
-    required this.resources,
-    required this.suggestedName,
-  });
+  const DiscoveredMdx({required this.path, required this.suggestedName});
 }
 
-class LocalFolderSyncResult {
-  final Library library;
-  final int added;
-  final int updated;
-  final int removed;
-  final int totalScanned;
-
-  const LocalFolderSyncResult({
-    required this.library,
-    required this.added,
-    required this.updated,
-    required this.removed,
-    required this.totalScanned,
-  });
-
-  bool get changed => added > 0 || updated > 0 || removed > 0;
-}
-
-/// Validates and opens MDX/MDD files in place on both PC and Android (no file
-/// duplication). Also provides recursive folder scanning with automatic MDD
-/// volume pairing.
+/// Finds MDX files, and the MDD files that belong to them, in the folders
+/// added on this device. The files are read where they are.
 class MdxImporter {
-  static bool get mobile => Platform.isAndroid || Platform.isIOS;
-
   static Future<String?> pickFolder() => getDirectoryPath();
-
-  static Future<List<XFile>> pick({bool resources = false}) => openFiles(
-    acceptedTypeGroups: mobile
-        ? const []
-        : [
-            XTypeGroup(
-              label: resources ? "MDD" : "MDX / MDD",
-              extensions: resources ? ["mdd"] : ["mdx", "mdd"],
-            ),
-          ],
-  );
 
   static Future<({bool isMdx, String title})> _inspectHeader(File file) async {
     final handle = await file.open();
@@ -102,33 +73,12 @@ class MdxImporter {
     return title;
   }
 
-  /// Validates an MDX file and its optional MDD resources directly in place
-  /// without copying large files.
-  static Future<MdxFiles> prepare(MdxFiles selected, MdxFiles? previous) async {
-    final paths = <String>[];
-    for (final path in selected.paths) {
-      if (previous?.paths.contains(path) ?? false) {
-        paths.add(path);
-        continue;
-      }
-      final file = File(path);
-      final info = await _inspectHeader(file);
-      if (info.isMdx != paths.isEmpty) {
-        throw const FormatException("Expected MDX first, then MDD resources");
-      }
-      paths.add(file.path);
-    }
-    return MdxFiles(paths.first, paths.skip(1).toList());
-  }
-
-  /// Recursively scans [folders] for `.mdx` files and automatically pairs each
-  /// with matching `.mdd` files (including multi-volume `.1.mdd`, `.2.mdd`,
-  /// `_1.mdd` etc.) sitting in the same directory.
+  /// Every readable `.mdx` file in [folders] and their subfolders, by name.
+  /// Of two files with the same path inside their folders, the first counts.
   static Future<List<DiscoveredMdx>> scanFolders(List<String> folders) async {
-    final mdxByDir = <String, List<String>>{};
-    final mddByDir = <String, List<String>>{};
+    final seenFiles = <String>{};
     final seenPaths = <String>{};
-
+    final discovered = <DiscoveredMdx>[];
     for (final rawFolder in folders) {
       final folder = rawFolder.trim();
       if (folder.isEmpty) continue;
@@ -140,33 +90,20 @@ class MdxImporter {
           .handleError((Object _) {}, test: (e) => e is FileSystemException);
       await for (final entity in entities) {
         if (entity is! File) continue;
-        final ext = p.extension(entity.path).toLowerCase();
-        if (ext != ".mdx" && ext != ".mdd") continue;
-        final norm = normalizeDictionaryPath(entity.path);
-        if (!seenPaths.add(norm)) continue;
-        final parentKey = normalizeDictionaryPath(p.dirname(entity.path));
-        if (ext == ".mdx") {
-          (mdxByDir[parentKey] ??= []).add(entity.path);
-        } else {
-          (mddByDir[parentKey] ??= []).add(entity.path);
-        }
-      }
-    }
-
-    final discovered = <DiscoveredMdx>[];
-    for (final entry in mdxByDir.entries) {
-      final mdxPaths = entry.value..sort();
-      final mddCandidates = (mddByDir[entry.key] ?? const <String>[])..sort();
-      for (final mdxPath in mdxPaths) {
+        if (p.extension(entity.path).toLowerCase() != ".mdx") continue;
+        if (!seenFiles.add(normalizeDictionaryPath(entity.path))) continue;
+        final path = p.posix.joinAll(
+          p.split(p.relative(entity.path, from: folder)),
+        );
+        if (seenPaths.contains(path.toLowerCase())) continue;
         try {
-          final info = await _inspectHeader(File(mdxPath));
+          final info = await _inspectHeader(entity);
           if (!info.isMdx) continue;
-          final resources = _matchCompanionMdds(mdxPath, mddCandidates);
+          seenPaths.add(path.toLowerCase());
           discovered.add(
             DiscoveredMdx(
-              path: mdxPath,
-              resources: resources,
-              suggestedName: _cleanSuggestedName(mdxPath, info.title),
+              path: path,
+              suggestedName: _cleanSuggestedName(entity.path, info.title),
             ),
           );
         } catch (_) {
@@ -180,6 +117,49 @@ class MdxImporter {
       ),
     );
     return discovered;
+  }
+
+  /// The files in [folders] behind each of [paths], see [DictionaryEntry.mdx].
+  /// Those that are not on this device are left out.
+  static Map<String, MdxFiles> locate(
+    Iterable<String> paths,
+    List<String> folders,
+  ) {
+    final listings = <String, List<String>>{};
+    MdxFiles? find(String path) {
+      final parts = p.posix.split(path);
+      if (parts.contains("..")) return null;
+      for (final folder in folders) {
+        final dir = p.joinAll([folder, ...parts.take(parts.length - 1)]);
+        final files = listings[dir] ??= _filesIn(dir);
+        for (final file in files) {
+          if (p.basename(file).toLowerCase() != parts.last.toLowerCase()) {
+            continue;
+          }
+          return MdxFiles(
+            file,
+            _matchCompanionMdds(file, [
+              for (final other in files)
+                if (p.extension(other).toLowerCase() == ".mdd") other,
+            ]),
+          );
+        }
+      }
+      return null;
+    }
+
+    return {for (final path in paths) path: ?find(path)};
+  }
+
+  static List<String> _filesIn(String folder) {
+    try {
+      return [
+        for (final entity in Directory(folder).listSync())
+          if (entity is File) entity.path,
+      ];
+    } on FileSystemException {
+      return const [];
+    }
   }
 
   static List<String> _matchCompanionMdds(
@@ -206,81 +186,20 @@ class MdxImporter {
     return matched;
   }
 
-  /// Incrementally reconciles [discovered] MDX files into [library]:
-  /// - Existing local dictionaries keep their custom name, label, enabled flag,
-  ///   and preset memberships, while refreshing their paired MDD list.
-  /// - New MDX files are added cleanly.
-  /// - Local dictionaries inside [scannedFolders] whose files were deleted are
-  ///   removed automatically; entries outside [scannedFolders] are left intact.
-  ///   So are those whose file is still there but could not be read, and those
-  ///   in a folder that cannot be opened now (e.g. an unplugged drive).
-  static LocalFolderSyncResult syncToLibrary(
+  /// Adds the [discovered] dictionaries that [library] does not have yet. It
+  /// removes none: a file missing here may well be on another device.
+  static Library addDiscovered(
     Library library,
-    List<DiscoveredMdx> discovered, {
-    required List<String> scannedFolders,
-    String Function() id = newId,
-  }) {
+    List<DiscoveredMdx> discovered,
+  ) {
+    final seen = {for (final d in library.dictionaries) ?d.mdx?.toLowerCase()};
     var next = library;
-    var added = 0;
-    var updated = 0;
-    var removed = 0;
-
-    final existingByPath = <String, DictionaryEntry>{
-      for (final d in library.dictionaries)
-        if (d.mdx != null) normalizeDictionaryPath(d.mdx!.path): d,
-    };
-    final discoveredPaths = <String>{};
-
     for (final item in discovered) {
-      final norm = normalizeDictionaryPath(item.path);
-      discoveredPaths.add(norm);
-      final files = MdxFiles(item.path, item.resources);
-      final existing = existingByPath[norm];
-      if (existing != null) {
-        if (existing.mdx != files) {
-          next = next.updateDictionary(existing.copyWith(mdx: files));
-          updated++;
-        }
-      } else {
-        next = next.addDictionary(
-          DictionaryEntry(id: id(), name: item.suggestedName, mdx: files),
-        );
-        added++;
-      }
-    }
-
-    final listable = <String, bool>{};
-    bool canList(String folder) => listable[folder] ??= _canList(folder);
-
-    for (final d in library.dictionaries) {
-      final mdx = d.mdx;
-      if (mdx == null) continue;
-      final norm = normalizeDictionaryPath(mdx.path);
-      if (discoveredPaths.contains(norm)) continue;
-      final inScanned = scannedFolders.any(
-        (folder) => isPathInsideFolder(mdx.path, folder) && canList(folder),
+      if (!seen.add(item.path.toLowerCase())) continue;
+      next = next.addDictionary(
+        DictionaryEntry(id: newId(), name: item.suggestedName, mdx: item.path),
       );
-      if (inScanned && !File(mdx.path).existsSync()) {
-        next = next.removeDictionary(d.id);
-        removed++;
-      }
     }
-
-    return LocalFolderSyncResult(
-      library: next,
-      added: added,
-      updated: updated,
-      removed: removed,
-      totalScanned: discovered.length,
-    );
-  }
-
-  static bool _canList(String folder) {
-    try {
-      Directory(folder).listSync(followLinks: false);
-      return true;
-    } on FileSystemException {
-      return false;
-    }
+    return next;
   }
 }

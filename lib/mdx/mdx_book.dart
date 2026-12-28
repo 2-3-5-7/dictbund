@@ -2,8 +2,8 @@ import "dart:convert";
 import "dart:io";
 import "dart:typed_data";
 
-import "package:dictbund/data/library.dart";
 import "package:dictbund/mdx/mdx_cache.dart";
+import "package:dictbund/mdx/mdx_files.dart";
 import "package:dict_reader/dict_reader.dart";
 import "package:html/dom.dart";
 import "package:html/parser.dart" as html;

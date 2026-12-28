@@ -9,6 +9,7 @@ import "package:dictbund/mdx/mdx_book.dart";
 import "package:dictbund/mdx/mdx_cache.dart";
 import "package:dictbund/mdx/mdx_files.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:path/path.dart" as p;
 
 class _Profiles implements AiProfiles {
   final String endpoint;
@@ -93,14 +94,15 @@ void main() {
         r"\ipa.woff2": [9, 8, 7],
         r"\enhance.js": utf8.encode("function toggle(){return 1;}"),
       });
-      final files = await MdxImporter.prepare(MdxFiles(path, [mdd]), null);
-      final entry = DictionaryEntry(id: "d", name: "本地", mdx: files);
+      const entry = DictionaryEntry(id: "d", name: "本地", mdx: "Book.mdx");
       final saved = Library.decode(Library.empty.addDictionary(entry).encode())
           .dictionary("d")!;
       expect(saved.kind, DictionaryKind.local);
-      expect(saved.mdx!.resources, [mdd]);
+      final files = MdxImporter.locate([saved.mdx!], [dir.path]).values.single;
+      expect(p.equals(files.path, path), isTrue);
+      expect(p.equals(files.resources.single, mdd), isTrue);
       final book = MdxBook(
-        saved.mdx!,
+        files,
         cache: MdxIndexCache.inDirectory(Directory("${dir.path}/cache")),
       );
       addTearDown(book.close);
@@ -175,7 +177,7 @@ void main() {
       cacheDir.deleteSync(recursive: true);
     });
     final sub = await Directory("${userDir.path}/de").create();
-    final mdxPath = await fixture(sub, "Langenscheidt.mdx", {
+    await fixture(sub, "Langenscheidt.mdx", {
       "Haus": utf8.encode('<link rel="stylesheet" href="side.css"><b>房子</b>'),
     });
     await fixture(sub, "Langenscheidt.mdd", {
@@ -189,36 +191,26 @@ void main() {
     // Recursive folder scan finds subfolder MDX and auto-pairs multi-volume MDDs.
     final discovered = await MdxImporter.scanFolders([userDir.path]);
     expect(discovered.length, 1);
-    expect(
-      normalizeDictionaryPath(discovered.single.path),
-      normalizeDictionaryPath(mdxPath),
-    );
-    expect(discovered.single.resources.length, 2);
+    expect(discovered.single.path, "de/Langenscheidt.mdx");
+    const path = "de/Langenscheidt.mdx";
+    MdxFiles? locate(String folder) =>
+        MdxImporter.locate([path], [folder])[path];
+    final files = locate(userDir.path)!;
+    expect(files.resources.length, 2);
 
     // First sync adds dictionary; renaming and adding to preset survives refresh.
-    final first = MdxImporter.syncToLibrary(
-      Library.empty,
-      discovered,
-      scannedFolders: [userDir.path],
-    );
-    expect(first.added, 1);
-    final renamed = first.library.dictionaries.single.copyWith(
+    final first = MdxImporter.addDiscovered(Library.empty, discovered);
+    final renamed = first.dictionaries.single.copyWith(
       name: "朗氏德语",
       label: "德中",
     );
-    final withCustom = first.library.updateDictionary(renamed);
-    final second = MdxImporter.syncToLibrary(
-      withCustom,
-      discovered,
-      scannedFolders: [userDir.path],
-    );
-    expect(second.changed, isFalse);
-    expect(second.library.dictionaries.single.name, "朗氏德语");
-    expect(second.library.dictionaries.single.label, "德中");
+    final withCustom = first.updateDictionary(renamed);
+    final again = MdxImporter.addDiscovered(withCustom, discovered);
+    expect(again, same(withCustom));
 
     // Opening with MdxIndexCache writes .cidx to cacheDir (never userDir) and loads sidecar CSS.
     final cache = MdxIndexCache.inDirectory(cacheDir);
-    final book1 = MdxBook(renamed.mdx!, cache: cache);
+    final book1 = MdxBook(files, cache: cache);
     final html = await book1.lookup("Haus");
     await book1.close();
     expect(html, contains("b{font-weight:700}"));
@@ -231,40 +223,51 @@ void main() {
     expect(stats.bytes, greaterThan(0));
 
     // Second open reads directly from .cidx cache cleanly.
-    final book2 = MdxBook(renamed.mdx!, cache: cache);
+    final book2 = MdxBook(files, cache: cache);
     expect(await book2.lookup("Haus"), html);
     await book2.close();
+
+    // Removing a folder drops only the indexes no longer used.
+    final used = (await cache.stats()).count;
+    await File("${cacheDir.path}/old.cidx").writeAsBytes([1]);
+    await cache.keepOnly(files.paths);
+    expect((await cache.stats()).count, used);
 
     // Clearing cache removes all .cidx files.
     await cache.clear();
     expect((await cache.stats()).count, 0);
 
-    // A folder that is not there now, or a file that cannot be read, is not
-    // a deleted dictionary.
-    final moved = await userDir.rename("${userDir.path}-away");
-    final unplugged = MdxImporter.syncToLibrary(
-      second.library,
-      await MdxImporter.scanFolders([userDir.path]),
-      scannedFolders: [userDir.path],
+    // On another device the copied folder has another name and place. The
+    // synced entry finds its file there and is not added again.
+    final synced = Library.decode(withCustom.encode());
+    final other = await userDir.rename("${userDir.path}-phone");
+    expect(locate(userDir.path), isNull);
+    expect(
+      MdxImporter.addDiscovered(
+        synced,
+        await MdxImporter.scanFolders([other.path]),
+      ),
+      same(synced),
     );
-    expect(unplugged.removed, 0);
-    await moved.rename(userDir.path);
-    final unread = MdxImporter.syncToLibrary(
-      second.library,
-      const [],
-      scannedFolders: [userDir.path],
-    );
-    expect(unread.removed, 0);
+    expect(locate(other.path)!.resources.length, 2);
 
-    // Deleting the MDX file and rescanning removes it from the library.
-    await File(mdxPath).delete();
-    final afterDelete = MdxImporter.syncToLibrary(
-      second.library,
-      await MdxImporter.scanFolders([userDir.path]),
-      scannedFolders: [userDir.path],
+    // The same path in a second folder is the same dictionary, and a folder
+    // added on top of another one does not list its files twice.
+    final nested = [other.path, "${other.path}/de"];
+    expect(await MdxImporter.scanFolders(nested), hasLength(1));
+
+    // A deleted file leaves the entry alone.
+    await File("${other.path}/de/Langenscheidt.mdx").delete();
+    expect(locate(other.path), isNull);
+    expect(
+      MdxImporter.addDiscovered(
+        synced,
+        await MdxImporter.scanFolders([other.path]),
+      ),
+      same(synced),
     );
-    expect(afterDelete.removed, 1);
-    expect(afterDelete.library.dictionaries, isEmpty);
+    expect(MdxImporter.locate(["../x.mdx"], [other.path]), isEmpty);
+    await other.rename(userDir.path);
   });
 
   test(

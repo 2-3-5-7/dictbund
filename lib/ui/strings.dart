@@ -37,9 +37,12 @@ class Strings {
   final String localFolderRemoveNote;
   final String localFolderEmpty;
   final String localFolderAlreadyAdded;
-  final String Function(int added, int updated, int removed, int total)
-  localFolderSynced;
+  final String Function(int added, int total) localFolderSynced;
   final String Function(int total) localFolderUpToDate;
+  final String Function(int count) localMissingCount;
+  final String localMissing;
+  final String localFileNote;
+  final String localFolderRemoveAll;
   final String mdxCacheTitle;
   final String Function(int count, String size) mdxCacheSummary;
   final String mdxCacheClear;
@@ -104,11 +107,7 @@ class Strings {
   final String apiZoomIn;
   final String apiZoomReset;
   final String tryAgain;
-  final String chooseMdx;
-  final String chooseMdd;
-  final String mdxHint;
   final String mdxInvalid;
-  final String mdxPick;
   final String mdxMissing;
   final String newWebDictionary;
   final String newChatDictionary;
@@ -207,6 +206,9 @@ class Strings {
   final String languageHelp;
   final String presetDictionaries;
   final String presetDictionariesHelp;
+  final String presetSearchHint;
+  final String presetNoMatch;
+  final String presetNotSelected;
   final String Function(int count) dictionaryCount;
   final String Function(String name) deletePresetQuestion;
   final String about;
@@ -342,6 +344,10 @@ class Strings {
     required this.localFolderAlreadyAdded,
     required this.localFolderSynced,
     required this.localFolderUpToDate,
+    required this.localMissingCount,
+    required this.localMissing,
+    required this.localFileNote,
+    required this.localFolderRemoveAll,
     required this.mdxCacheTitle,
     required this.mdxCacheSummary,
     required this.mdxCacheClear,
@@ -406,11 +412,7 @@ class Strings {
     required this.apiZoomIn,
     required this.apiZoomReset,
     required this.tryAgain,
-    required this.chooseMdx,
-    required this.chooseMdd,
-    required this.mdxHint,
     required this.mdxInvalid,
-    required this.mdxPick,
     required this.mdxMissing,
     required this.newWebDictionary,
     required this.newChatDictionary,
@@ -509,6 +511,9 @@ class Strings {
     required this.languageHelp,
     required this.presetDictionaries,
     required this.presetDictionariesHelp,
+    required this.presetSearchHint,
+    required this.presetNoMatch,
+    required this.presetNotSelected,
     required this.dictionaryCount,
     required this.deletePresetQuestion,
     required this.about,
@@ -643,11 +648,16 @@ class Strings {
     localFolderRefresh: "刷新目录",
     localFolderRemove: "移除目录",
     localFolderRemoveQuestion: (folder) => "移除目录“$folder”？",
-    localFolderRemoveNote: "该目录下扫描到的本地词典会从列表中移除，硬盘上的原文件不会被删除。",
+    localFolderRemoveNote:
+        "硬盘上的文件不会删除。里面的词典会保留在列表里，标为“本机没有”，别的设备照常使用。如果把词典记录也删掉，同步后别的设备上也会没有。",
     localFolderEmpty: "此目录下暂未找到 MDX 词典，拷入后点击右侧刷新",
     localFolderAlreadyAdded: "该目录已在列表中，已为你重新扫描",
-    localFolderSynced: (a, u, r, total) => "已刷新（共 $total 本）：新增 $a、更新 $u、移除 $r",
+    localFolderSynced: (added, total) => "已刷新（共 $total 本）：新增 $added 本",
     localFolderUpToDate: (total) => "目录已是最新（共 $total 本本地词典）",
+    localMissingCount: (n) => "，另有 $n 本本机没有",
+    localMissing: "本机没有",
+    localFileNote: "词典靠它在本地词典目录里的位置和文件名识别。各设备上保持一致，设置就能同步；移动或改名后会当成新词典。",
+    localFolderRemoveAll: "连词典记录一起删",
     mdxCacheTitle: "本地词典索引缓存",
     mdxCacheSummary: (n, size) => "$n 个索引 · 约 $size（用于加速大词典打开）",
     mdxCacheClear: "清空缓存",
@@ -713,11 +723,7 @@ class Strings {
     apiZoomIn: "放大字号",
     apiZoomReset: "恢复默认字号",
     tryAgain: "重试",
-    chooseMdx: "选择 MDX 词典",
-    chooseMdd: "添加 MDD 资源（可选）",
-    mdxHint: "直接引用原文件，不复制词典。可在词典管理页添加本地词典目录批量扫描与刷新。",
     mdxInvalid: "词典或资源文件无法读取，请检查路径和文件格式。",
-    mdxPick: "请选择一本 MDX 词典和可选的 MDD 资源。",
     mdxMissing: "这本词典未收录该词。",
     newWebDictionary: "新建网页词典",
     newChatDictionary: "新建 AI 网页词典",
@@ -815,7 +821,10 @@ class Strings {
     language: "语言",
     languageHelp: "根据查询内容自动识别语言",
     presetDictionaries: "词典和顺序",
-    presetDictionariesHelp: "勾选词典，拖动调整显示顺序",
+    presetDictionariesHelp: "勾选的词典排在前面，拖动调整显示顺序",
+    presetSearchHint: "搜索名称或标签",
+    presetNoMatch: "没有匹配的词典",
+    presetNotSelected: "未勾选",
     dictionaryCount: (n) => "$n 个词典",
     deletePresetQuestion: (name) => "删除预设“$name”？",
     about: "关于",
@@ -950,12 +959,16 @@ class Strings {
     localFolderRefresh: "Refresh folder",
     localFolderRemove: "Remove folder",
     localFolderRemoveQuestion: (folder) => "Remove folder “$folder”?",
-    localFolderRemoveNote: "Dictionaries scanned from this folder will be removed from DictBund. Files on disk are not deleted.",
+    localFolderRemoveNote: "Files on disk are not deleted. The dictionaries stay in the list, marked as not on this device, and keep working on your other devices. If you delete their entries too, syncing removes them there as well.",
     localFolderEmpty: "No MDX dictionaries found in this folder yet. Copy files in and tap Refresh.",
     localFolderAlreadyAdded: "Folder already added; rescanned for changes",
-    localFolderSynced: (a, u, r, total) =>
-        "Refreshed ($total total): +$a added, $u updated, -$r removed",
+    localFolderSynced: (added, total) =>
+        "Refreshed ($total total): $added added",
     localFolderUpToDate: (total) => "Up to date ($total local dictionaries)",
+    localMissingCount: (n) => ", $n more not on this device",
+    localMissing: "Not on this device",
+    localFileNote: "A dictionary is recognised by its place in the local dictionary folder and its file name. Keep them the same on every device and its settings sync. Moved or renamed, it counts as a new one.",
+    localFolderRemoveAll: "Delete entries too",
     mdxCacheTitle: "Local dictionary index cache",
     mdxCacheSummary: (n, size) =>
         "$n indexes · ~$size (speeds up opening large MDX files)",
@@ -1023,11 +1036,7 @@ class Strings {
     apiZoomIn: "Increase text size",
     apiZoomReset: "Reset text size",
     tryAgain: "Retry",
-    chooseMdx: "Choose MDX file",
-    chooseMdd: "Add MDD resources (optional)",
-    mdxHint: "Reads MDX/MDD files directly in place without copying. Add a local dictionary folder from the Dictionaries page to scan and refresh automatically.",
     mdxInvalid: "Cannot read this dictionary or resource. Check its location and format.",
-    mdxPick: "Select one MDX and optional MDD files.",
     mdxMissing: "No entry for this word.",
     newWebDictionary: "New web dictionary",
     newChatDictionary: "New AI web dictionary",
@@ -1131,7 +1140,11 @@ class Strings {
     language: "Language",
     languageHelp: "Language is detected from the query.",
     presetDictionaries: "Dictionaries and order",
-    presetDictionariesHelp: "Select dictionaries and drag to reorder them.",
+    presetDictionariesHelp:
+        "Selected dictionaries come first. Drag to reorder them.",
+    presetSearchHint: "Search names or labels",
+    presetNoMatch: "No matching dictionaries",
+    presetNotSelected: "Not selected",
     dictionaryCount: (n) => n == 1 ? "1 dictionary" : "$n dictionaries",
     deletePresetQuestion: (name) => "Delete the preset “$name”?",
     about: "About",

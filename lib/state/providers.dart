@@ -14,6 +14,7 @@ import "package:dictbund/data/library.dart";
 import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/word_analyzer.dart";
+import "package:dictbund/mdx/mdx_files.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
 /// Overridden in main with the file stores and what they held at start.
@@ -127,6 +128,25 @@ class SettingsNotifier extends StoredNotifier<AppSettings> {
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
+
+/// The files of the local dictionaries that are on this device, by
+/// [DictionaryEntry.mdx]. Invalidate it when the files may have changed.
+final localFilesProvider = Provider<Map<String, MdxFiles>>((ref) {
+  final paths = ref.watch(
+    libraryProvider.select(
+      (l) => [for (final d in l.dictionaries) ?d.mdx].join("\n"),
+    ),
+  );
+  final folders = ref.watch(
+    settingsProvider.select((st) => st.localDictionaryFolders),
+  );
+  if (paths.isEmpty) return const {};
+  return MdxImporter.locate(paths.split("\n"), folders);
+});
+
+/// Whether [d] is a local dictionary without a file on this device.
+bool isMissingHere(DictionaryEntry d, Map<String, MdxFiles> localFiles) =>
+    d.kind == DictionaryKind.local && !localFiles.containsKey(d.mdx);
 
 class HistoryNotifier extends StoredNotifier<LookupHistory> {
   @override

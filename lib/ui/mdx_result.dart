@@ -1,8 +1,8 @@
 import "dart:async";
 import "dart:io";
 
-import "package:dictbund/data/library.dart";
 import "package:dictbund/mdx/mdx_book.dart";
+import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter_inappwebview/flutter_inappwebview.dart";
