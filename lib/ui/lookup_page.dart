@@ -32,7 +32,8 @@ class LookupPage extends ConsumerStatefulWidget {
 
   /// The popup's own bar, shown in place of the search row. It is given the
   /// preset picker when there is more than one preset to choose from.
-  final Widget Function(Widget? presetPicker)? popupHeader;
+  final Widget Function(Widget? presetPicker, Widget? baseFormButton)?
+  popupHeader;
   const LookupPage({
     super.key,
     this.onQueryChanged,
@@ -234,11 +235,8 @@ class _LookupPageState extends ConsumerState<LookupPage> {
     final base = selected == null
         ? query
         : _lookupText.baseFor(selected.rule.language);
-    final toggle = _BaseFormButton(
-      enabled: _useBaseForm,
-      preview: base != query ? "$query → $base" : null,
-      onChanged: (value) => setState(() => _useBaseForm = value),
-    );
+    final preview = base != query ? "$query → $base" : null;
+    void setBaseForm(bool value) => setState(() => _useBaseForm = value);
     final info = [
       if (languages.isEmpty)
         s.unknownLanguage
@@ -359,7 +357,17 @@ class _LookupPageState extends ConsumerState<LookupPage> {
       return Scaffold(
         body: Column(
           children: [
-            popupHeader(matches.length > 1 ? picker : null),
+            popupHeader(
+              matches.length > 1 ? picker : null,
+              // Only for a word that has another base form.
+              preview == null
+                  ? null
+                  : _WordSwitch(
+                      word: _useBaseForm ? base : query,
+                      preview: preview,
+                      onPressed: () => setBaseForm(!_useBaseForm),
+                    ),
+            ),
             Expanded(child: body),
           ],
         ),
@@ -441,7 +449,11 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                                   ),
                                 ),
                               ),
-                              toggle,
+                              _BaseFormButton(
+                                enabled: _useBaseForm,
+                                preview: preview,
+                                onChanged: setBaseForm,
+                              ),
                             ],
                           ),
                         ),
@@ -460,8 +472,9 @@ class _LookupPageState extends ConsumerState<LookupPage> {
   }
 }
 
-/// The visible label is the current mode. Keep its width independent
-/// of the query and put the full transformation in the tooltip.
+/// The label never changes and a tick says whether it is on, so that it cannot
+/// be read as an action. Keep the width independent of both the state and the
+/// query, and put the full transformation in the tooltip.
 class _BaseFormButton extends StatelessWidget {
   final bool enabled;
   final String? preview;
@@ -476,9 +489,8 @@ class _BaseFormButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final palette = Palette.of(context);
-    final label = enabled ? s.lemmaOn : s.lemmaOff;
     final width = Localizations.localeOf(context).languageCode == "zh"
-        ? 52.0
+        ? 56.0
         : 64.0;
     final button = Semantics(
       toggled: enabled,
@@ -500,12 +512,112 @@ class _BaseFormButton extends StatelessWidget {
         onPressed: () => onChanged(!enabled),
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(label, maxLines: 1),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (enabled) ...[
+                const Icon(Icons.check, size: 14),
+                const SizedBox(width: 2),
+              ],
+              Text(s.lemmaLabel, maxLines: 1),
+            ],
+          ),
         ),
       ),
     );
     if (preview == null) return button;
     return Tooltip(message: "${s.baseForm} · $preview", child: button);
+  }
+}
+
+/// For the popup, which has no search box: names the word being looked up, and
+/// switches between the selected form and its base form.
+class _WordSwitch extends StatelessWidget {
+  final String word;
+  final String preview;
+  final VoidCallback onPressed;
+  const _WordSwitch({
+    required this.word,
+    required this.preview,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Palette.of(context);
+    return Tooltip(
+      message: "${Strings.of(context).baseForm} · $preview",
+      child: TextButton(
+        key: const ValueKey("lemmaSwitch"),
+        style: TextButton.styleFrom(
+          foregroundColor: palette.inkSoft,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          minimumSize: const Size(48, 36),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+        ),
+        onPressed: onPressed,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: MiddleEllipsisText(
+                word,
+                style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  color: palette.inkSoft,
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(Icons.swap_horiz, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One line that leaves out the middle when it is too long. German forms mostly
+/// differ at the end, which an ordinary ellipsis would hide.
+class MiddleEllipsisText extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  const MiddleEllipsisText(this.text, {super.key, required this.style});
+
+  /// The longest shortening of [text] that [fits]. The beginning only has to
+  /// recall the word, so the rest of the room goes to the end.
+  static String shorten(String text, bool Function(String) fits) {
+    if (fits(text)) return text;
+    for (var from = 4; from < text.length - 1; from++) {
+      final short = "${text.substring(0, 3)}…${text.substring(from)}";
+      if (fits(short)) return short;
+    }
+    return "…${text.substring(math.max(0, text.length - 2))}";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        );
+        final short = shorten(text, (candidate) {
+          painter
+            ..text = TextSpan(text: candidate, style: style)
+            ..layout();
+          return painter.width <= constraints.maxWidth;
+        });
+        painter.dispose();
+        return Text(short, style: style, maxLines: 1, softWrap: false);
+      },
+    );
   }
 }
 

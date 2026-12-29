@@ -4,4 +4,9 @@
     <string name="selection_lookup_label">DictBund selection lookup</string>
     <string name="selection_lookup_summary">Shows a book button at the side of the screen when you select text</string>
     <string name="selection_lookup_description">When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up in a half-screen window.\n\nOnly the text you select is read. Screen contents are not stored and password fields are skipped. After you tap the button, the text goes to the online dictionaries you have enabled, as in any lookup.</string>
+    <string name="tile_label">Selection lookup</string>
+    <string name="tile_on">On</string>
+    <string name="tile_off">Off</string>
+    <string name="tile_stuck">Not running, tap to restart</string>
+    <string name="lookup_failed">Could not open DictBund from the selection menu</string>
 </resources>

@@ -10,8 +10,7 @@ class Strings {
   final String presets;
   final String settings;
   final String baseForm;
-  final String lemmaOn;
-  final String lemmaOff;
+  final String lemmaLabel;
   final String searchHint;
   final String presetLabel;
   final String noDictionariesTitle;
@@ -315,8 +314,7 @@ class Strings {
     required this.presets,
     required this.settings,
     required this.baseForm,
-    required this.lemmaOn,
-    required this.lemmaOff,
+    required this.lemmaLabel,
     required this.searchHint,
     required this.presetLabel,
     required this.noDictionariesTitle,
@@ -619,9 +617,8 @@ class Strings {
       Localizations.localeOf(context).languageCode == "zh" ? zh : en;
 
   static final zh = Strings(
-    baseForm: "词形还原",
-    lemmaOn: "还原",
-    lemmaOff: "原词",
+    baseForm: "查原形",
+    lemmaLabel: "原形",
     lookup: "查词",
     dictionaries: "词典",
     presets: "预设",
@@ -761,7 +758,7 @@ class Strings {
     selectionLookupTitle: "选字查词按钮",
     selectionLookupOn: "已开启。按钮不出现？点此查看",
     selectionLookupOff: "未开启，点此设置",
-    selectionLookupOnHelp: "如果按钮过一阵就不出现，多半是手机为了省电停掉了 DictBund。小米手机上很常见。\n\n点「应用信息」，把「省电策略」改成「无限制」，再打开「自启动」。",
+    selectionLookupOnHelp: "如果按钮过一阵就不出现，多半是手机为了省电停掉了 DictBund。小米手机上很常见。\n\n点「应用信息」，把「省电策略」改成「无限制」，再打开「自启动」。\n\n也可以把「选字查词」加到下拉的快捷开关里，不用时关掉，失灵时点一下重启。",
     selectionLookupSwitch: "无障碍设置",
     selectionLookupHelp: "在其他应用里选中文字后，屏幕侧边会出现书本按钮，点一下就查词。按钮可以上下拖动，也可以拖到另一侧。\n\n点「去开启」，在无障碍设置里找到「DictBund 选字查词」并打开。\n\n如果系统提示「受限设置」，点「应用信息」，在右上角菜单里允许受限设置，再回来开启。",
     selectionLookupAppInfo: "应用信息",
@@ -928,9 +925,8 @@ class Strings {
   );
 
   static final en = Strings(
-    baseForm: "Base form",
-    lemmaOn: "Base",
-    lemmaOff: "Original",
+    baseForm: "Look up base form",
+    lemmaLabel: "Base",
     lookup: "Look up",
     dictionaries: "Dictionaries",
     presets: "Presets",
@@ -1076,7 +1072,7 @@ class Strings {
     selectionLookupTitle: "Selection lookup button",
     selectionLookupOn: "On. Button not appearing? Tap here",
     selectionLookupOff: "Off. Tap to set up",
-    selectionLookupOnHelp: "If the button stops appearing after a while, the phone has probably stopped DictBund to save power. This is common on Xiaomi phones.\n\nTap App info, choose no battery restrictions and turn on autostart.",
+    selectionLookupOnHelp: "If the button stops appearing after a while, the phone has probably stopped DictBund to save power. This is common on Xiaomi phones.\n\nTap App info, choose no battery restrictions and turn on autostart.\n\nYou can also add Selection lookup to the quick settings panel to turn the button off when you do not need it, or to restart it.",
     selectionLookupSwitch: "Accessibility",
     selectionLookupHelp: "When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up. Drag it up, down or to the other side.\n\nTap Turn on, then find DictBund selection lookup in the accessibility settings and switch it on.\n\nIf Android says the setting is restricted, tap App info, allow restricted settings in the menu at the top right, then come back.",
     selectionLookupAppInfo: "App info",

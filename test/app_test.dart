@@ -10,8 +10,10 @@ import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
+import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/ui/api_result.dart";
 import "package:dictbund/ui/decor.dart";
+import "package:dictbund/ui/lookup_page.dart";
 import "package:dictbund/ui/settings_page.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/state/providers.dart";
@@ -216,6 +218,90 @@ void main() {
     await lookup("bonjour");
     expect(find.text("没有匹配的预设"), findsOneWidget);
     expect(find.byKey(const ValueKey("presetPicker")), findsNothing);
+  });
+
+  testWidgets("the popup bar has room for the base form button", (
+    tester,
+  ) async {
+    screen(tester, 360, 800);
+    final library = sampleLibrary();
+    final store = MemoryLibraryStore(
+      library.copyWith(
+        presets: [
+          const Preset(
+            id: "p_long",
+            name: "德语查词专用的很长很长的名字",
+            dictionaryIds: ["dwds"],
+            rule: PresetRule(kind: PresetTextKind.word, language: "de"),
+          ),
+          ...library.presets,
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wordAnalyzerProvider.overrideWithValue(analyzer),
+          libraryStoreProvider.overrideWithValue(store),
+          initialLibraryProvider.overrideWithValue(store.library),
+          settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+        ],
+        child: const DictBundApp(popupMode: true),
+      ),
+    );
+    Future<void> lookup(String text) async {
+      DesktopHotkeys.instance.dispatch(LookupTextEvent(text));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    String effective() => tester
+        .widget<WebDictionaryPage>(find.byType(WebDictionaryPage).first)
+        .word;
+    final toggle = find.byKey(const ValueKey("lemmaSwitch"));
+    final bar = find.byKey(const ValueKey("popupDragHandle"));
+    await lookup("Suchen");
+    expect(effective(), "Suche");
+    expect(tester.getSize(bar).height, 36);
+    expect(
+      tester.getRect(find.byKey(const ValueKey("presetPicker"))).right,
+      lessThan(tester.getCenter(bar).dx - 19),
+    );
+    expect(
+      tester.getRect(toggle).left,
+      greaterThan(tester.getCenter(bar).dx + 19),
+    );
+    final expand = find.byKey(const ValueKey("popupExpandBtn"));
+    expect(
+      tester.getRect(expand).left - tester.getRect(toggle).right,
+      greaterThanOrEqualTo(0),
+    );
+    String shown() =>
+        tester.widget<MiddleEllipsisText>(find.byType(MiddleEllipsisText)).text;
+    expect(shown(), "Suche");
+    expect(find.byTooltip("查原形 · Suchen → Suche"), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(effective(), "Suchen");
+    expect(shown(), "Suchen");
+    await lookup("Geschwindigkeiten");
+    expect(shown(), "Geschwindigkeiten");
+    expect(
+      tester.getRect(expand).left - tester.getRect(toggle).right,
+      greaterThanOrEqualTo(0),
+    );
+    expect(tester.takeException(), isNull);
+    await lookup("Haus");
+    expect(toggle, findsNothing);
+  });
+
+  test("a long word keeps its beginning and its end", () {
+    String shorten(String word, int most) =>
+        MiddleEllipsisText.shorten(word, (text) => text.length <= most);
+    expect(shorten("Suchen", 12), "Suchen");
+    expect(shorten("Geschwindigkeiten", 12), "Ges…igkeiten");
+    expect(shorten("Krankenhäuser", 12), "Kra…enhäuser");
+    expect(shorten("Krankenhaus", 2), "…us");
   });
 
   testWidgets("phone presets can be copied, disabled and edited", (
@@ -513,11 +599,15 @@ void main() {
           .widget<WebDictionaryPage>(find.byType(WebDictionaryPage).first)
           .word;
       expect(find.descendant(of: field, matching: toggle), findsOneWidget);
-      expect(find.text("还原"), findsOneWidget);
+      expect(find.text("原形"), findsOneWidget);
+      expect(
+        find.descendant(of: toggle, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
       await lookup("Häusern");
       expect(effective(), "Haus");
       expect(find.byType(BookLogo), findsNothing);
-      expect(find.byTooltip("词形还原 · Häusern → Haus"), findsOneWidget);
+      expect(find.byTooltip("查原形 · Häusern → Haus"), findsOneWidget);
       final single = find.byKey(const ValueKey("presetNameOnly"));
       expect(single, findsOneWidget);
       expect(find.byKey(const ValueKey("presetPicker")), findsNothing);
@@ -533,7 +623,11 @@ void main() {
       await tester.tap(toggle);
       await tester.pump(const Duration(milliseconds: 300));
       expect(effective(), "Häusern");
-      expect(find.text("原词"), findsOneWidget);
+      expect(find.text("原形"), findsOneWidget);
+      expect(
+        find.descendant(of: toggle, matching: find.byIcon(Icons.check)),
+        findsNothing,
+      );
       expect(tester.getSize(toggle).width, buttonWidth);
       expect(find.text("德语查词"), findsOneWidget);
       await tester.tap(toggle);
@@ -567,7 +661,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("clearSearch")));
       await tester.pump();
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-      expect(find.text("还原"), findsOneWidget);
+      expect(find.text("原形"), findsOneWidget);
+      expect(
+        find.descendant(of: toggle, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
     });
   }
 

@@ -88,8 +88,8 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
                 child: LookupPage(
                   onQueryChanged: (q) => _currentQuery = q,
                   onOpenFullApp: _openFull,
-                  popupHeader: (picker) =>
-                      _header(s, palette, screenHeight, picker),
+                  popupHeader: (picker, baseForm) =>
+                      _header(s, palette, screenHeight, picker, baseForm),
                 ),
               ),
             ),
@@ -105,6 +105,7 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
     Palette palette,
     double screenHeight,
     Widget? picker,
+    Widget? baseForm,
   ) {
     return GestureDetector(
       key: const ValueKey("popupDragHandle"),
@@ -148,28 +149,38 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
             ),
             if (picker != null)
               Positioned(left: 14, top: 4, bottom: 2, child: picker),
+            // Midway between the handle and the button on the right.
+            if (baseForm != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 30, right: 48),
+                    child: Center(child: baseForm),
+                  ),
+                ),
+              ),
+            // No button for closing: tap outside or drag down.
             Positioned(
               right: 6,
               top: 0,
               bottom: 0,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _headerButton(
-                    palette,
-                    key: const ValueKey("popupExpandBtn"),
-                    tooltip: s.popupOpenFull,
-                    icon: Icons.open_in_full,
-                    onPressed: _openFull,
-                  ),
-                  _headerButton(
-                    palette,
-                    key: const ValueKey("popupCloseBtn"),
-                    tooltip: s.cancel,
-                    icon: Icons.close,
-                    onPressed: _close,
-                  ),
-                ],
+              child: IconButton(
+                key: const ValueKey("popupExpandBtn"),
+                tooltip: s.popupOpenFull,
+                constraints: const BoxConstraints.tightFor(
+                  width: 42,
+                  height: 36,
+                ),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                color: palette.inkSoft,
+                onPressed: _openFull,
+                icon: const Icon(Icons.open_in_full),
               ),
             ),
           ],
@@ -177,24 +188,4 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
       ),
     );
   }
-
-  Widget _headerButton(
-    Palette palette, {
-    required Key key,
-    required String tooltip,
-    required IconData icon,
-    required VoidCallback onPressed,
-  }) => IconButton(
-    key: key,
-    tooltip: tooltip,
-    constraints: const BoxConstraints.tightFor(width: 42, height: 36),
-    style: IconButton.styleFrom(
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-    padding: EdgeInsets.zero,
-    iconSize: 18,
-    color: palette.inkSoft,
-    onPressed: onPressed,
-    icon: Icon(icon),
-  );
 }

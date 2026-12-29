@@ -21,7 +21,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
-const appVersion = "0.2.1";
+const appVersion = "0.6.1";
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});

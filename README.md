@@ -53,7 +53,7 @@ Linux 版暂时不能在应用内打开网页词典（Ubuntu 缺少 WPE WebKit �
 ## 预设匹配与词形还原
 
 - **查询类型与语言识别**：去掉首尾空白后，含内部空白按句子处理，否则按单词处理。本机离线结合 Simplemma 德英词表与 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) 词频（`assets/languages.json.gz`，CC BY-SA 4.0）估计语言，按预设列表从上到下的优先级自动匹配。
-- **词形还原**：查词页默认开启词形还原（如 `Häusern → Haus`、`went → go`），输入框保留原词，点击框内「还原 / 原词」切换按钮可按原词重查。短语与句子保留原文。数据取自 Simplemma 2.0.0（见 `assets/lemmas/NOTICE.txt`），可用 `python tool/build_lemmas.py <Simplemma源码目录> de en` 重建索引。
+- **词形还原**：查词页默认开启词形还原（如 `Häusern → Haus`、`went → go`），输入框保留原词，框内「原形」按钮打勾表示正在查还原后的词，点一下去掉勾就按原词重查；半屏弹窗里，有还原形式的词会在顶栏右侧显示正在查的词，点一下在原词和还原形式之间切换。短语与句子保留原文。数据取自 Simplemma 2.0.0（见 `assets/lemmas/NOTICE.txt`），可用 `python tool/build_lemmas.py <Simplemma源码目录> de en` 重建索引。
 
 ## 构建与签名
 
