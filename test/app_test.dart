@@ -274,7 +274,7 @@ void main() {
     final expand = find.byKey(const ValueKey("popupExpandBtn"));
     expect(
       tester.getRect(expand).left - tester.getRect(toggle).right,
-      greaterThanOrEqualTo(0),
+      greaterThanOrEqualTo(24),
     );
     String shown() =>
         tester.widget<MiddleEllipsisText>(find.byType(MiddleEllipsisText)).text;
@@ -288,7 +288,7 @@ void main() {
     expect(shown(), "Geschwindigkeiten");
     expect(
       tester.getRect(expand).left - tester.getRect(toggle).right,
-      greaterThanOrEqualTo(0),
+      greaterThanOrEqualTo(24),
     );
     expect(tester.takeException(), isNull);
     await lookup("Haus");

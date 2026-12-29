@@ -140,7 +140,7 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
           alignment: Alignment.center,
           children: [
             Container(
-              width: 38,
+              width: 24,
               height: 4,
               decoration: BoxDecoration(
                 color: palette.line,
@@ -149,14 +149,15 @@ class _PopupLookupShellState extends State<PopupLookupShell> {
             ),
             if (picker != null)
               Positioned(left: 14, top: 4, bottom: 2, child: picker),
-            // Midway between the handle and the button on the right.
+            // Between the handle and the button on the right, with a gap before
+            // the button that a thumb can miss into without opening the app.
             if (baseForm != null)
               Align(
                 alignment: Alignment.centerRight,
                 child: FractionallySizedBox(
                   widthFactor: 0.5,
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 30, right: 48),
+                    padding: const EdgeInsets.only(left: 18, right: 72),
                     child: Center(child: baseForm),
                   ),
                 ),
