@@ -426,15 +426,29 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
         _config.isChat &&
         (_chatStatus == ChatStatus.noInput ||
             _chatStatus == ChatStatus.fillFailed);
-    if (!showBanner) return page;
-    return Column(
-      children: [
-        _chatBanner(context),
-        const Divider(),
-        Expanded(child: page),
-      ],
+    return BannerAbove(
+      banner: showBanner ? _chatBanner(context) : null,
+      child: page,
     );
   }
+}
+
+/// Shows [banner] above [child] and keeps the state of [child] when the banner
+/// comes or goes. A web page that is built anew loads again, which would clear
+/// a sign-in form while it is being filled in.
+class BannerAbove extends StatelessWidget {
+  final Widget? banner;
+  final Widget child;
+
+  const BannerAbove({super.key, required this.banner, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      if (banner case final banner?) ...[banner, const Divider()],
+      Expanded(key: const ValueKey("belowBanner"), child: child),
+    ],
+  );
 }
 
 /// Stands in for a web page where this platform has no web view.

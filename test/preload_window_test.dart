@@ -30,7 +30,7 @@ void main() {
   group("computeWebPreloadWindow", () {
     final tenWeb = List.filled(10, DictionaryKind.web);
 
-    test("mobile default (limit 3) keeps 1 behind and preloads ahead", () {
+    test("limit 3 keeps one on each side", () {
       expect(
         computeWebPreloadWindow(kinds: tenWeb, currentIndex: 0, limit: 3),
         [0, 1, 2],
@@ -53,22 +53,44 @@ void main() {
       );
     });
 
-    test("desktop default (limit 8) keeps 2 behind and preloads ahead", () {
+    test("limit 5 moves only once the current one passes the middle", () {
       expect(
-        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 0, limit: 8),
-        [0, 1, 2, 3, 4, 5, 6, 7],
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 0, limit: 5),
+        [0, 1, 2, 3, 4],
       );
       expect(
-        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 2, limit: 8),
-        [2, 3, 4, 5, 6, 7, 1, 0],
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 2, limit: 5),
+        [2, 3, 4, 1, 0],
       );
+      expect(
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 3, limit: 5),
+        [3, 4, 5, 2, 1],
+      );
+      expect(
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 9, limit: 5),
+        [9, 8, 7, 6, 5],
+      );
+    });
+
+    test("limit 7 keeps three on each side", () {
+      expect(
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 4, limit: 7),
+        [4, 5, 6, 7, 3, 2, 1],
+      );
+    });
+
+    test("an even limit has one more ahead than behind", () {
       expect(
         computeWebPreloadWindow(kinds: tenWeb, currentIndex: 3, limit: 8),
-        [3, 4, 5, 6, 7, 8, 2, 1],
+        [3, 4, 5, 6, 7, 2, 1, 0],
       );
       expect(
         computeWebPreloadWindow(kinds: tenWeb, currentIndex: 4, limit: 8),
-        [4, 5, 6, 7, 8, 9, 3, 2],
+        [4, 5, 6, 7, 8, 3, 2, 1],
+      );
+      expect(
+        computeWebPreloadWindow(kinds: tenWeb, currentIndex: 4, limit: 2),
+        [4, 5],
       );
     });
 
@@ -180,8 +202,8 @@ void main() {
 
   test("AppSettings persists webPreloadLimit with platform defaults", () {
     const empty = AppSettings();
-    expect(empty.effectiveWebPreloadLimit(mobile: false), 8);
-    expect(empty.effectiveWebPreloadLimit(mobile: true), 3);
+    expect(empty.effectiveWebPreloadLimit(mobile: false), 0);
+    expect(empty.effectiveWebPreloadLimit(mobile: true), 5);
 
     final custom = empty.withWebPreloadLimit(5).withDictionaryWidth(200);
     final roundTrip = AppSettings.fromJson(custom.toJson());
@@ -251,6 +273,28 @@ void main() {
     },
   );
 
+  testWidgets("a banner above a page does not build the page anew", (
+    tester,
+  ) async {
+    Future<State> pump(Widget? banner) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: BannerAbove(banner: banner, child: const TextField()),
+          ),
+        ),
+      );
+      return tester.state(find.byType(TextField));
+    }
+
+    final before = await pump(null);
+    await tester.enterText(find.byType(TextField), "0123");
+    expect(await pump(const Text("banner")), same(before));
+    expect(find.text("banner"), findsOneWidget);
+    expect(await pump(null), same(before));
+    expect(find.text("0123"), findsOneWidget);
+  });
+
   testWidgets("SettingsPage updates webPreloadLimit in settings store", (
     tester,
   ) async {
@@ -278,7 +322,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text("8 本"), findsOneWidget);
+    expect(find.text("全部（不限制）"), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("webPreloadLimitTile")));
     await tester.pumpAndSettle();

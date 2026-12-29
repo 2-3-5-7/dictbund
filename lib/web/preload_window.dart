@@ -2,17 +2,19 @@
 
 import "package:dictbund/data/library.dart";
 
-/// Default concurrent web-dictionary window size per device class.
-const defaultDesktopWebPreloadLimit = 8;
-const defaultMobileWebPreloadLimit = 3;
+/// Default concurrent web-dictionary window size per device class. A computer
+/// has the memory for all of them (`0`).
+const defaultDesktopWebPreloadLimit = 0;
+const defaultMobileWebPreloadLimit = 5;
 
 /// Default max recently-visited local MDX WebViews kept mounted per lookup.
 /// Independent of the web/AI-web preload quota; local dicts are never preloaded.
 const defaultDesktopLocalWebViewLimit = 5;
 const defaultMobileLocalWebViewLimit = 3;
 
-/// Preset choices offered in Settings (`0` means preload all web dictionaries).
-const webPreloadLimitChoices = [1, 2, 3, 5, 8, 0];
+/// Preset choices offered in Settings, odd so that as many stay loaded behind
+/// the current one as ahead (`0` means preload all web dictionaries).
+const webPreloadLimitChoices = [3, 5, 7, 0];
 
 /// Updates the MRU list of visited local MDX tab indices when [currentIndex]
 /// becomes active, evicting the least-recently-used entries beyond [limit].
@@ -62,6 +64,10 @@ bool isWebViewKind(DictionaryKind kind) =>
 /// and release distant pages beyond [limit]. [DictionaryKind.api] and
 /// [DictionaryKind.local] stay outside the WebView quota.
 ///
+/// The current dictionary stays in the middle; with an even [limit] the spare
+/// place goes to the one ahead. Near either end the window stops moving, so it
+/// is always full.
+///
 /// [limit] `<= 0` means unlimited (all WebView-backed dictionaries).
 /// The returned list is ordered by mount priority:
 /// 1. [currentIndex] itself (if it is a WebView-backed dictionary),
@@ -83,7 +89,7 @@ List<int> computeWebPreloadWindow({
     window = webIndices;
   } else {
     final anchorPos = _anchorPosition(webIndices, currentIndex);
-    final keepBefore = limit <= 1 ? 0 : (limit <= 3 ? 1 : 2);
+    final keepBefore = (limit - 1) ~/ 2;
     final maxStart = webIndices.length - limit;
     final startPos = (anchorPos - keepBefore).clamp(0, maxStart);
     window = webIndices.sublist(startPos, startPos + limit);
