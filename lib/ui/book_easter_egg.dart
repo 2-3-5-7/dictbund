@@ -8,6 +8,7 @@ import "dart:async";
 import "dart:math" as math;
 
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -16,6 +17,15 @@ const _bookAspectRatio = 640.0 / 627.0;
 
 /// Unit direction vector of the top coral ribbon (down-left ~22.3 deg).
 const _ribbonDir = Offset(-0.380, 0.925);
+
+/// How far a finger pulls the bookmark, and how long it then has to stay there,
+/// before the book opens. A thumb resting on the small logo of a phone moves
+/// enough to open it with the shorter pull that suits a mouse.
+const _touchPull = 90.0;
+const _touchHold = Duration(milliseconds: 200);
+
+/// How long the bookmark gets by then: enough to show below the thumb.
+const _touchStretch = _touchPull * 0.7;
 
 const _normalCgAsset = "assets/easter_egg_book.jpg";
 const _hideEndingCgAsset = "assets/easter_egg_smile.jpg";
@@ -48,13 +58,17 @@ class _InteractiveBookLogoState extends State<InteractiveBookLogo>
   bool _dragging = false;
   bool _revealed = false;
   bool _triggeredThisDrag = false;
+  bool _touch = false;
+  double _fingerTravel = 0;
+  Timer? _hold;
 
   double get _effectivePull => widget.debugPull ?? _pull;
   double get _triggerDistance => (widget.size * 0.22).clamp(28.0, 46.0);
-  double get _maxVisualPull => _triggerDistance * 1.18;
+  double get _maxVisualPull => _touch ? _touchStretch : _triggerDistance * 1.18;
 
   @override
   void dispose() {
+    _hold?.cancel();
     _snapBack.dispose();
     super.dispose();
   }
@@ -86,6 +100,8 @@ class _InteractiveBookLogoState extends State<InteractiveBookLogo>
     _snapBack.stop();
     _dragging = true;
     _triggeredThisDrag = false;
+    _touch = details.kind != PointerDeviceKind.mouse;
+    _fingerTravel = 0;
     unawaited(HapticFeedback.selectionClick());
   }
 
@@ -93,26 +109,44 @@ class _InteractiveBookLogoState extends State<InteractiveBookLogo>
     if (!_dragging || _revealed || _triggeredThisDrag) return;
     // Use vertical drag so pulling the bookmark cleanly wins the gesture arena
     // inside SingleChildScrollView on both the Lookup and About pages.
+    if (_touch) {
+      _onTouchPull(details.delta.dy);
+      return;
+    }
     final next = (_pull + details.delta.dy * 0.92).clamp(0.0, _maxVisualPull);
     if (next == _pull) return;
     setState(() => _pull = next);
-    if (_pull >= _triggerDistance) {
-      _triggeredThisDrag = true;
-      _dragging = false;
-      unawaited(HapticFeedback.mediumImpact());
-      unawaited(_openBookOverlay());
+    if (_pull >= _triggerDistance) _trigger();
+  }
+
+  /// The bookmark follows the finger at first and then less and less, as if it
+  /// were stuck in the pages.
+  void _onTouchPull(double dy) {
+    _fingerTravel = math.max(0, _fingerTravel + dy);
+    final done = math.min(1.0, _fingerTravel / _touchPull);
+    setState(() => _pull = _touchPull * (done - 0.3 * done * done));
+    if (_fingerTravel >= _touchPull) {
+      _hold ??= Timer(_touchHold, _trigger);
+    } else {
+      _hold?.cancel();
+      _hold = null;
     }
   }
 
-  void _onDragEnd(DragEndDetails details) {
-    if (!_dragging) return;
+  void _trigger() {
+    _hold = null;
+    if (!mounted || !_dragging) return;
+    _triggeredThisDrag = true;
     _dragging = false;
-    if (!_triggeredThisDrag) {
-      _startSnapBack();
-    }
+    unawaited(HapticFeedback.mediumImpact());
+    unawaited(_openBookOverlay());
   }
+
+  void _onDragEnd(DragEndDetails details) => _onDragCancel();
 
   void _onDragCancel() {
+    _hold?.cancel();
+    _hold = null;
     if (!_dragging) return;
     _dragging = false;
     if (!_triggeredThisDrag) {

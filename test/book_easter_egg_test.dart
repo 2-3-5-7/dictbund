@@ -1,5 +1,6 @@
 import "package:dictbund/ui/book_easter_egg.dart";
 import "package:dictbund/ui/theme.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -16,10 +17,11 @@ void main() {
   Future<void> pullBookmarkOpen(WidgetTester tester) async {
     final ribbon = find.byKey(const ValueKey("bookEasterEggRibbon"));
     final gesture = await tester.startGesture(tester.getCenter(ribbon));
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 12; i++) {
       await gesture.moveBy(const Offset(-4, 10));
       await tester.pump(const Duration(milliseconds: 16));
     }
+    await tester.pump(const Duration(milliseconds: 250));
     await gesture.up();
     await tester.pumpAndSettle();
   }
@@ -35,6 +37,48 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey("bookEasterEggBook")), findsNothing);
+  });
+
+  testWidgets("a finger has to pull far and stay there", (tester) async {
+    await tester.pumpWidget(harness());
+    final ribbon = find.byKey(const ValueKey("bookEasterEggRibbon"));
+    final book = find.byKey(const ValueKey("bookEasterEggBook"));
+
+    // Far enough for a mouse, and held.
+    final short = await tester.startGesture(tester.getCenter(ribbon));
+    for (var i = 0; i < 8; i++) {
+      await short.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    await short.up();
+    await tester.pumpAndSettle();
+    expect(book, findsNothing);
+
+    // Far, but only in passing.
+    final swipe = await tester.startGesture(tester.getCenter(ribbon));
+    for (var i = 0; i < 15; i++) {
+      await swipe.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 8));
+    }
+    await swipe.up();
+    await tester.pumpAndSettle();
+    expect(book, findsNothing);
+  });
+
+  testWidgets("a mouse opens the book with a shorter pull", (tester) async {
+    await tester.pumpWidget(harness());
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey("bookEasterEggRibbon"))),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(-4, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("bookEasterEggBook")), findsOneWidget);
   });
 
   testWidgets(
