@@ -1,9 +1,11 @@
 import "dart:async";
+import "dart:collection";
 import "dart:io";
 
 import "package:dictbund/mdx/mdx_book.dart";
 import "package:dictbund/mdx/mdx_files.dart";
 import "package:dictbund/ui/strings.dart";
+import "package:dictbund/web/escape_key.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter_inappwebview/flutter_inappwebview.dart";
 import "package:html/parser.dart" as html;
@@ -13,11 +15,15 @@ class MdxResult extends StatefulWidget {
   final String word;
   final MdxFiles files;
   final ValueChanged<String> onLookup;
+
+  /// Called when Esc is pressed inside the page.
+  final VoidCallback? onEscape;
   const MdxResult({
     super.key,
     required this.word,
     required this.files,
     required this.onLookup,
+    this.onEscape,
   });
   @override
   State<MdxResult> createState() => _MdxResultState();
@@ -60,6 +66,9 @@ class _MdxResultState extends State<MdxResult> {
           key: ObjectKey(article),
           webViewEnvironment: env,
           initialData: InAppWebViewInitialData(data: data),
+          initialUserScripts: UnmodifiableListView([escapeKeyScript()]),
+          onWebViewCreated: (controller) =>
+              listenForEscape(controller, () => widget.onEscape),
           initialSettings: InAppWebViewSettings(
             javaScriptEnabled: true,
             allowFileAccess: false,

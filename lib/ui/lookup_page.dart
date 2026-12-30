@@ -57,12 +57,71 @@ class _LookupPageState extends ConsumerState<LookupPage> {
   void initState() {
     super.initState();
     _externalSub = DesktopHotkeys.instance.events.listen(_handleExternalEvent);
+    HardwareKeyboard.instance.addHandler(_handleKey);
     final pending = DesktopHotkeys.instance.takePending();
     if (pending != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _handleExternalEvent(pending);
       });
     }
+  }
+
+  void _clearSearch() {
+    _controller.clear();
+    _focus.requestFocus();
+  }
+
+  /// Whether Esc belongs to this page: it is the page being shown, with no
+  /// menu, dialog or other page above it. The popup closes in its own way.
+  bool get _takesEscape =>
+      mounted &&
+      widget.popupHeader == null &&
+      ref.read(pageIndexProvider) == 0 &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Esc does the same as the clear button, wherever the focus is.
+  bool _handleKey(KeyEvent event) {
+    const escape = SingleActivator(
+      LogicalKeyboardKey.escape,
+      includeRepeats: false,
+    );
+    if (!escape.accepts(event, HardwareKeyboard.instance)) return false;
+    // An input method uses Esc to drop what is being typed.
+    if (_controller.value.isComposingRangeValid || !_takesEscape) return false;
+    _clearSearch();
+    return true;
+  }
+
+  /// Esc pressed inside an embedded page, which has the keyboard focus of the
+  /// window then and has to give it back.
+  void _escapeFromPage() {
+    if (!_takesEscape) return;
+    _controller.clear();
+    _focusSearch(nextFrame: _focus.hasFocus);
+  }
+
+  /// Takes the keyboard back from an embedded page and selects the search
+  /// text. With [nextFrame] it waits until the search box is on stage, or
+  /// until its text input is attached again after losing the focus.
+  void _focusSearch({required bool nextFrame}) {
+    void focus() {
+      if (!mounted) return;
+      unawaited(DesktopHotkeys.instance.focusView());
+      _focus.requestFocus();
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _controller.text.length,
+      );
+      unawaited(SystemChannels.textInput.invokeMethod<void>("TextInput.show"));
+    }
+
+    if (nextFrame) {
+      if (_focus.hasFocus) _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) => focus());
+    } else {
+      focus();
+    }
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _handleExternalEvent(ExternalLookupEvent event) {
@@ -81,31 +140,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
           rootNavigator: true,
         ).popUntil((route) => route.isFirst);
         unawaited(DesktopHotkeys.instance.focusView());
-        void focusSearch() {
-          if (!mounted) return;
-          unawaited(DesktopHotkeys.instance.focusView());
-          _focus.requestFocus();
-          _controller.selection = TextSelection(
-            baseOffset: 0,
-            extentOffset: _controller.text.length,
-          );
-          unawaited(
-            SystemChannels.textInput.invokeMethod<void>("TextInput.show"),
-          );
-        }
-
-        if (!onLookupTab || hasOverlay || _focus.hasFocus) {
-          // Wait one scheduled frame so IndexedStack/Navigator brings the
-          // search box onstage (or TextInput re-attaches after unfocus).
-          if (_focus.hasFocus) {
-            _focus.unfocus();
-          }
-          WidgetsBinding.instance.addPostFrameCallback((_) => focusSearch());
-          WidgetsBinding.instance.scheduleFrame();
-        } else {
-          focusSearch();
-          WidgetsBinding.instance.scheduleFrame();
-        }
+        _focusSearch(nextFrame: !onLookupTab || hasOverlay || _focus.hasFocus);
       case LookupTextEvent(:final text):
         final trimmed = text.trim();
         if (trimmed.isEmpty) return;
@@ -142,6 +177,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
   @override
   void dispose() {
     unawaited(_externalSub?.cancel());
+    HardwareKeyboard.instance.removeHandler(_handleKey);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -340,6 +376,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                 _controller.text = word;
                 _lookup(word);
               },
+              onEscape: _escapeFromPage,
               dictionaries: dictionaries,
             );
     }
@@ -442,10 +479,7 @@ class _LookupPageState extends ConsumerState<LookupPage> {
                                         .deleteButtonTooltip,
                                     icon: const Icon(Icons.close, size: 18),
                                     padding: EdgeInsets.zero,
-                                    onPressed: () {
-                                      _controller.clear();
-                                      _focus.requestFocus();
-                                    },
+                                    onPressed: _clearSearch,
                                   ),
                                 ),
                               ),
@@ -714,10 +748,14 @@ class ResultTabs extends ConsumerStatefulWidget {
   final int localWebViewLimit;
 
   final ValueChanged<String> onLookup;
+
+  /// Called when Esc is pressed inside an embedded page.
+  final VoidCallback? onEscape;
   const ResultTabs({
     super.key,
     required this.query,
     required this.onLookup,
+    this.onEscape,
     required this.dictionaries,
     this.webPreloadLimit = defaultDesktopWebPreloadLimit,
     this.localWebViewLimit = defaultDesktopLocalWebViewLimit,
@@ -1161,6 +1199,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           dictionary: dictionary,
           prompt: prompt,
           onLoadStateChanged: (state) => _onWebLoadState(index, state),
+          onEscape: widget.onEscape,
         );
       case DictionaryKind.api:
         return ApiResult(
@@ -1181,6 +1220,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
           word: widget.query,
           files: files,
           onLookup: widget.onLookup,
+          onEscape: widget.onEscape,
         );
     }
   }

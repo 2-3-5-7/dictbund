@@ -698,6 +698,43 @@ void main() {
     });
   }
 
+  testWidgets("Esc clears the search box only on the lookup page", (
+    tester,
+  ) async {
+    screen(tester, 1280, 800);
+    await tester.pumpWidget(app(MemoryLibraryStore(sampleLibrary())));
+    final field = find.byKey(const ValueKey("searchField"));
+    TextField box() => tester.widget<TextField>(field);
+    await tester.enterText(field, "Haus");
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.tap(find.byKey(const ValueKey("nav_0")));
+    await tester.pump();
+    expect(box().controller!.text, "Haus");
+
+    box().focusNode!.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(box().controller!.text, isEmpty);
+    expect(box().focusNode!.hasFocus, isTrue);
+    // As with the clear button, the result stays.
+    final page = find.byType(WebDictionaryPage).first;
+    expect(tester.widget<WebDictionaryPage>(page).word, "Haus");
+
+    // The same key pressed inside an embedded page.
+    await tester.enterText(field, "Haus");
+    tester.widget<WebDictionaryPage>(page).onEscape!();
+    await tester.pump();
+    await tester.pump();
+    expect(box().controller!.text, isEmpty);
+    expect(box().focusNode!.hasFocus, isTrue);
+  });
+
   testWidgets("desktop: rail on the left aligned with search bar", (
     tester,
   ) async {

@@ -17,6 +17,7 @@ import "package:dictbund/web/ad_hosts.dart";
 import "package:dictbund/web/chat_script.dart";
 import "package:dictbund/web/css_preview.dart";
 import "package:dictbund/web/css_tools.dart";
+import "package:dictbund/web/escape_key.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
@@ -141,6 +142,9 @@ class WebDictionaryPage extends StatefulWidget {
   /// Optional callback notified as the page starts, finishes, or fails to load.
   final ValueChanged<WebLoadState>? onLoadStateChanged;
 
+  /// Called when Esc is pressed inside the page.
+  final VoidCallback? onEscape;
+
   const WebDictionaryPage({
     super.key,
     required this.word,
@@ -148,6 +152,7 @@ class WebDictionaryPage extends StatefulWidget {
     required this.prompt,
     this.preview,
     this.onLoadStateChanged,
+    this.onEscape,
   });
 
   @override
@@ -281,6 +286,7 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
         ? widget.preview!.activeCss
         : minifyCss(_config.css);
     return UnmodifiableListView([
+      escapeKeyScript(),
       if (_config.adBlock)
         UserScript(
           source: webDictionaryStyleScript(
@@ -340,6 +346,7 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
       onWebViewCreated: (controller) {
         _controller = controller;
         widget.preview?.attach(controller);
+        listenForEscape(controller, () => widget.onEscape);
         if (_config.isChat) {
           controller.addJavaScriptHandler(
             handlerName: "WebDictionaryChat",

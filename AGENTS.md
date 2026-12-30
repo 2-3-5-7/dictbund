@@ -55,13 +55,16 @@ DictBund 是 Flutter 应用，主要用在 Windows 和 Android（手机、平板
 - 不要用 `@scope`（要 Chrome 118），也不要省略标签名前的 `& `（要 Chrome 120）。
 - 用其他较新的写法前，先查它从哪个 Chrome 版本开始支持，超过 114 就换一种。已在用的：`:where()` 88、`:has()` 105、嵌套 112。
 - 保留开头那行注释，每条规则也留简短的中文注释：CSS 调试页会显示它，正常查词时自动去掉。
+- **同一网站的几本词典要一起改**：有的网站在配置里不止一本（如德英和英德），各存一份 CSS。改了一本，就把同网站的其他几本也改成一样的，除非页面结构确实不同；改完核对每一本都换了。不是每个网站都有反向词典，没有就不用管。
+- 藏弹窗层时留意登录窗：它常和推广弹窗在同一层，整层藏掉后按钮点了就像没反应。用 `:not(…:has(登录窗))` 放行。
+- 手机上左右被切掉，多半是原站给窄屏加了负的外边距，超出了屏幕。比较 `document.documentElement` 的 `scrollWidth` 和 `clientWidth` 就能看出来。
 
 ### 排查“没有隐藏”
 
 1. 请用户在 DictBund 设置里打开「WebView 远程调试」。Windows 连 `127.0.0.1:9222`（重启后生效）；Android 先查 `adb shell "grep webview_devtools /proc/net/unix"`，再用 `adb forward` 转发。
 2. 看 `/json/version` 里的 Chrome 版本。
 3. 在页面里看 `document.getElementById("dictbund-css").sheet.cssRules.length`。是 0 说明整份没被识别，先查外壳写法；不是 0 再查选择器是否还对得上网页。
-4. 临时改页面上的样式来试，网页一重新加载就会消失（过人机验证后也会重新加载）。改好后要存进 DictBund 的词典设置才会一直有效；CSS 在用户的配置里，不在这个仓库里。
+4. 临时改页面上的样式来试，网页一重新加载就会消失（过人机验证后也会重新加载）；直接改 `#dictbund-css` 的内容，页面一有变化也会被恢复，要先执行 `window["dictbund-css"].disconnect()`。改好后要存进 DictBund 的词典设置才会一直有效；CSS 在用户的配置里，不在这个仓库里。
 5. 遇到登录或人机验证，请用户自己操作。
 
 ### 华为平板的内核
