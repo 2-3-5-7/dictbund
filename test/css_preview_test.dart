@@ -7,6 +7,7 @@ import "package:dictbund/ui/theme.dart";
 import "package:dictbund/web/css_preview.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter_inappwebview/flutter_inappwebview.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -161,15 +162,17 @@ main { padding-top: 35px !important; }
         ),
       );
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale("zh", "CN"),
-          supportedLocales: const [Locale("zh", "CN"), Locale("en")],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          theme: buildTheme(Palette.light),
-          home: const CssWorkbench(
-            dictionary: entry,
-            word: "Haus",
-            fromForm: false,
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale("zh", "CN"),
+            supportedLocales: const [Locale("zh", "CN"), Locale("en")],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: buildTheme(Palette.light),
+            home: const CssWorkbench(
+              dictionary: entry,
+              word: "Haus",
+              fromForm: false,
+            ),
           ),
         ),
       );

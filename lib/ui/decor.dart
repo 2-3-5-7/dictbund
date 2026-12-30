@@ -201,6 +201,7 @@ class DictionaryTitle extends StatelessWidget {
         ?.copyWith(
           fontSize: 12,
           fontWeight: FontWeight.w400,
+          letterSpacing: 0,
           color: labelColor ?? palette.inkSoft,
         );
     return Row(

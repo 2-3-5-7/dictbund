@@ -15,6 +15,7 @@ import "package:dictbund/data/library_store.dart";
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/mdx/mdx_files.dart";
+import "package:dictbund/platform/windows_fonts.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
 /// Overridden in main with the file stores and what they held at start.
@@ -224,6 +225,11 @@ final apiCacheProvider = NotifierProvider<ApiCacheNotifier, ApiCache>(
 );
 final wordAnalyzerProvider = Provider<WordAnalyzer>(
   (ref) => throw StateError("Language profiles have not been loaded"),
+);
+
+/// Fonts the app asks for that this computer lacks, by name.
+final missingFontsProvider = FutureProvider<List<String>>(
+  (ref) => findMissingFonts(),
 );
 
 /// Which of the four pages is showing.

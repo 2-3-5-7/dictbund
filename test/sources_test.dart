@@ -329,14 +329,18 @@ void main() {
       const api = WebDictionaryApi(
         provider: "deepseek",
         model: "deepseek-chat",
-        prompt: "Define <word>",
       );
-      expect(await AiRequest(profiles).lookup(api, "Haus"), "房子");
+      Future<String> ask(WebDictionaryApi api, String question) async {
+        final request = AiRequest(profiles);
+        return request.lookupResolved(await request.resolve(api), question);
+      }
+
+      expect(await ask(api, "Define Haus"), "房子");
 
       final req = AiRequest(profiles);
       final target = await req.resolve(api);
       final chunks = await req.streamChatResolved(target, [
-        AiMessage.user(api.promptFor("Guten Morgen")),
+        const AiMessage.user("Define Guten Morgen"),
       ]).toList();
       expect(chunks, ["早", "上好"]);
 
@@ -344,12 +348,11 @@ void main() {
       expect(jsonEncode(api.toJson()), isNot(contains("local-test-key")));
       expect(AiProfile.validEndpoint("http://example.org"), isFalse);
       await expectLater(
-        AiRequest(profiles).lookup(api.copyWith(model: ""), "x"),
+        ask(api.copyWith(model: ""), "x"),
         throwsA(AiFailure.setup),
       );
       await expectLater(
-        AiRequest(profiles)
-            .lookup(api.copyWith(provider: "no-such-service"), "x"),
+        ask(api.copyWith(provider: "no-such-service"), "x"),
         throwsA(AiFailure.setup),
       );
     },

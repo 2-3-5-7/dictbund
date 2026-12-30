@@ -117,6 +117,18 @@ void main() {
       expect(zh(added, added.putService(retyped)), ["修改 AI 服务“中转”的类型"]);
     });
 
+    test("covers prompt templates", () {
+      const word = PromptTemplate(id: "w", name: "单词", text: "Define <word>");
+      final added = _base.putPrompt(word);
+      expect(zh(_base, added), ["新增提示词模板“单词”"]);
+      expect(zh(added, _base), ["删除提示词模板“单词”"]);
+      const next = PromptTemplate(id: "w", name: "德语单词", text: "<word>");
+      expect(zh(added, added.putPrompt(next)), [
+        "提示词模板“单词”改名为“德语单词”",
+        "修改提示词模板“德语单词”",
+      ]);
+    });
+
     test("adds the label only to shared names", () {
       final from = Library(
         dictionaries: [

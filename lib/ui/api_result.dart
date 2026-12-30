@@ -5,6 +5,7 @@ import "package:dictbund/api/ai_client.dart";
 import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/web_config.dart";
+import "package:dictbund/platform/windows_fonts.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/strings.dart";
@@ -86,6 +87,9 @@ String _normalizeProseBold(String prose) {
 class ApiResult extends ConsumerStatefulWidget {
   final WebDictionaryApi config;
   final String word;
+
+  /// The first question, with [word] already in it.
+  final String prompt;
   final String dictionaryName;
   final bool active;
   final ValueChanged<WebLoadState>? onLoadStateChanged;
@@ -94,6 +98,7 @@ class ApiResult extends ConsumerStatefulWidget {
     super.key,
     required this.config,
     required this.word,
+    required this.prompt,
     this.dictionaryName = "",
     required this.active,
     this.onLoadStateChanged,
@@ -132,7 +137,7 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   final _editController = TextEditingController();
   late final _followUpFocus = FocusNode(onKeyEvent: _handleFollowUpKey);
 
-  String get _initialPrompt => widget.config.promptFor(widget.word);
+  String get _initialPrompt => widget.prompt;
 
   @override
   void initState() {
@@ -144,7 +149,9 @@ class _ApiResultState extends ConsumerState<ApiResult> {
   @override
   void didUpdateWidget(ApiResult old) {
     super.didUpdateWidget(old);
-    if (old.config != widget.config || old.word != widget.word) {
+    if (old.config != widget.config ||
+        old.word != widget.word ||
+        old.prompt != widget.prompt) {
       _request?.close();
       _request = null;
       _resolved = null;
@@ -589,13 +596,14 @@ class _ApiResultState extends ConsumerState<ApiResult> {
       fontSize: base,
       height: 1.65,
       color: p.ink,
-      fontFamilyFallback: bodyFonts,
+      fontFamily: latinFont,
+      fontFamilyFallback: fallbackFonts,
     );
     final heading = TextStyle(
       color: p.ink,
       fontWeight: FontWeight.w600,
-      fontFamily: headingFonts.first,
-      fontFamilyFallback: [...headingFonts.skip(1), ...bodyFonts],
+      fontFamily: latinFont,
+      fontFamilyFallback: fallbackFonts,
     );
     return MarkdownStyleSheet(
       p: body,

@@ -3,6 +3,7 @@
 // screen readers.
 
 import "package:dictbund/state/providers.dart";
+import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/dictionaries_page.dart";
 import "package:dictbund/ui/lookup_page.dart";
 import "package:dictbund/ui/presets_page.dart";
@@ -19,6 +20,14 @@ class Shell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = Strings.of(context);
     final index = ref.watch(pageIndexProvider);
+    // Said once per start; the settings page keeps showing it.
+    ref.listen(missingFontsProvider, (before, now) {
+      final fonts = now.value ?? const [];
+      if (before?.value == null && fonts.isNotEmpty) {
+        final lines = fonts.map(s.missingFont).join("\n");
+        tell(context, "${s.missingFontsTitle}\n$lines");
+      }
+    });
     void go(int i) => ref.read(pageIndexProvider.notifier).set(i);
     final destinations = [
       (Icons.search_outlined, s.lookup),

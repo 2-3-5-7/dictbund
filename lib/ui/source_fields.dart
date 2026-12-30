@@ -5,6 +5,7 @@ import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/api_settings.dart";
+import "package:dictbund/ui/prompt_templates.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -355,21 +356,13 @@ class _ApiFieldsState extends ConsumerState<ApiFields> {
             ),
           ),
         const SizedBox(height: 18),
-        TextFormField(
-          key: const ValueKey("apiPrompt"),
-          initialValue: widget.value.prompt,
-          minLines: 2,
-          maxLines: 8,
-          decoration: InputDecoration(
-            labelText: s.prompt,
-            helperText: s.promptHelp,
-            helperMaxLines: 3,
-          ),
+        PromptField(
+          value: widget.value.prompt,
           onChanged: (v) => widget.onChanged(
             widget.value.copyWith(provider: provider, prompt: v),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           key: const ValueKey("apiReasoningField"),
           initialValue: normalizeReasoningEffort(widget.value.reasoningEffort),

@@ -70,6 +70,68 @@ void main() {
     },
   );
 
+  test("parseCssRules splits rules nested in a selector", () {
+    const css = """
+:where(html:has(#page > article)) {
+  /* --- 1. 隐藏 --- */
+  /* 顶栏 */
+  & header,
+  .ad, [title="a & b"] {
+    display: none !important;
+  }
+  /* 边距 */
+  margin: 0;
+  &:root > .top { color: red; }
+  @media (max-width: 640px) {
+    > .side { width: 100%; }
+  }
+}
+.plain { color: blue; }
+""";
+    const page = ":where(html:has(#page > article))";
+    final rules = parseCssRules(css);
+    expect(
+      [for (final r in rules) r.selector],
+      [
+        "& header",
+        ".ad",
+        '[title="a & b"]',
+        "&",
+        "&:root > .top",
+        "> .side",
+        ".plain",
+      ],
+    );
+    expect(rules[0].comment, "顶栏");
+    expect(rules[0].section, "1. 隐藏");
+    expect(rules[3].comment, "边距");
+    expect(rules[3].body, "margin: 0;");
+    expect(rules[5].atRules, [page, "@media (max-width: 640px)"]);
+    expect(rules[6].atRules, isEmpty);
+    expect(
+      [for (final r in rules) resolveNestedSelector(r)],
+      [
+        ":is($page) header",
+        ":is($page) .ad",
+        ':is($page) [title="a & b"]',
+        ":is($page)",
+        ":is($page):root > .top",
+        ":is($page) > .side",
+        ".plain",
+      ],
+    );
+
+    final onlyAd = composeDebugCss(rules, {0, 2, 3, 4, 5, 6});
+    expect(minifyCss(onlyAd), "$page{.ad{display: none !important;}}");
+    // Turning everything back on keeps every rule.
+    expect(parseCssRules(composeDebugCss(rules, {})).length, rules.length);
+
+    final header = css.indexOf("header");
+    final tokens = tokenizeCssForHighlight(css);
+    final token = tokens.firstWhere((t) => t.end > header);
+    expect(token.kind, CssTokenKind.selector);
+  });
+
   test(
     "toggleCssLineComments handles existing inline and block comments safely",
     () {

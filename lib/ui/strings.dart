@@ -2,6 +2,7 @@
 // is used when the system language is not Chinese.
 
 import "package:dictbund/data/library.dart";
+import "package:dictbund/platform/windows_fonts.dart";
 import "package:material_ui/material_ui.dart";
 
 class Strings {
@@ -126,6 +127,14 @@ class Strings {
   final String submitSelectorHelp;
   final String prompt;
   final String promptHelp;
+  final String promptMissing;
+  final String promptAdd;
+  final String promptEdit;
+  final String promptText;
+  final String promptUnnamed;
+  final String promptDelete;
+  final String Function(List<String> names) promptInUse;
+  final String gotIt;
   final String css;
   final String cssPreview;
   final String cssRulesTab;
@@ -216,6 +225,8 @@ class Strings {
   final String aboutCiyue;
   final String licenses;
   final String version;
+  final String missingFontsTitle;
+  final String Function(String font) missingFont;
   final String linuxNoWebView;
   final String openInBrowserHint;
   final String chatNoInput;
@@ -430,6 +441,14 @@ class Strings {
     required this.submitSelectorHelp,
     required this.prompt,
     required this.promptHelp,
+    required this.promptMissing,
+    required this.promptAdd,
+    required this.promptEdit,
+    required this.promptText,
+    required this.promptUnnamed,
+    required this.promptDelete,
+    required this.promptInUse,
+    required this.gotIt,
     required this.css,
     required this.cssPreview,
     required this.cssRulesTab,
@@ -520,6 +539,8 @@ class Strings {
     required this.aboutCiyue,
     required this.licenses,
     required this.version,
+    required this.missingFontsTitle,
+    required this.missingFont,
     required this.linuxNoWebView,
     required this.openInBrowserHint,
     required this.chatNoInput,
@@ -738,8 +759,16 @@ class Strings {
     inputSelectorHelp: "输入框的 CSS 选择器，比如 textarea",
     submitSelector: "发送按钮",
     submitSelectorHelp: "发送按钮的 CSS 选择器；留空就按回车发送",
-    prompt: "问题模板",
-    promptHelp: "用 <word> 代表要查的内容。需要指定回复语言时，直接写在模板里",
+    prompt: "提示词模板",
+    promptHelp: "用 <word> 代表要查的内容；没写的话，会接在最后一行。离开本页时保存，用它的词典都会跟着变",
+    promptMissing: "请选择提示词模板",
+    promptAdd: "新建模板",
+    promptEdit: "编辑模板",
+    promptText: "提示词",
+    promptUnnamed: "未命名",
+    promptDelete: "删除这个提示词模板？",
+    promptInUse: (names) => "这些词典正在使用它，请先给它们换一个模板：${names.join("、")}",
+    gotIt: "知道了",
     css: "页面样式（CSS）",
     cssPreview: "实时预览 CSS",
     cssRulesTab: "规则排查",
@@ -801,8 +830,8 @@ class Strings {
     enabledPreset: "启用预设",
     duplicate: "复制",
     copySuffix: "副本",
-    priorityHint: "拖动调整优先级。每次查询默认使用第一个匹配的预设。",
-    priorityHintTouch: "长按拖动调整优先级。每次查询默认使用第一个匹配的预设。",
+    priorityHint: "拖动调整优先级",
+    priorityHintTouch: "长按拖动调整优先级",
     noMatch: "没有匹配的预设",
     unknownLanguage: "未识别语言",
     device: "适用设备",
@@ -830,6 +859,11 @@ class Strings {
     aboutCiyue: "MDX 解析使用词悦作者的 dict_reader（MIT）",
     licenses: "开源许可",
     version: "版本",
+    missingFontsTitle: "缺少字体",
+    missingFont: (font) => switch (font) {
+      latinFont => "$font（英文），暂用 Segoe UI",
+      _ => "$font（中文），暂用微软雅黑",
+    },
     linuxNoWebView: "Linux 版暂时还不能在应用里打开网页词典。",
     openInBrowserHint: "可以先复制下面的网址，用浏览器打开：",
     chatNoInput: "没找到输入框，可能需要先登录",
@@ -1052,8 +1086,17 @@ class Strings {
     inputSelectorHelp: "CSS selector of the input box, like textarea",
     submitSelector: "Send button",
     submitSelectorHelp: "CSS selector of the send button; empty presses Enter",
-    prompt: "Question",
-    promptHelp: "Use <word> for the lookup text. Specify the reply language in the prompt if needed.",
+    prompt: "Prompt template",
+    promptHelp: "Use <word> for the lookup text; without it, the text goes on the last line. Saved when you leave this page, for every dictionary that uses it.",
+    promptMissing: "Choose a prompt template",
+    promptAdd: "New template",
+    promptEdit: "Edit template",
+    promptText: "Prompt",
+    promptUnnamed: "Untitled",
+    promptDelete: "Delete this prompt template?",
+    promptInUse: (names) =>
+        "These dictionaries use it. Give them another template first: ${names.join(", ")}",
+    gotIt: "OK",
     css: "Page style (CSS)",
     cssPreview: "Preview CSS",
     cssRulesTab: "Rules",
@@ -1119,8 +1162,8 @@ class Strings {
     enabledPreset: "Enable preset",
     duplicate: "Copy",
     copySuffix: "copy",
-    priorityHint: "Drag to set priority. Each lookup starts with the first matching preset.",
-    priorityHintTouch: "Long-press and drag to set priority. Each lookup starts with the first matching preset.",
+    priorityHint: "Drag to set priority",
+    priorityHintTouch: "Long-press and drag to set priority",
     noMatch: "No matching preset",
     unknownLanguage: "Unknown language",
     device: "Device",
@@ -1149,6 +1192,11 @@ class Strings {
     aboutCiyue: "MDX support via dict_reader by the author of Ciyue (MIT)",
     licenses: "Open source licenses",
     version: "Version",
+    missingFontsTitle: "Missing fonts",
+    missingFont: (font) => switch (font) {
+      latinFont => "$font (Latin letters), using Segoe UI",
+      _ => "$font (Chinese), using Microsoft YaHei",
+    },
     linuxNoWebView:
         "The Linux version can't open web dictionaries inside the app yet.",
     openInBrowserHint: "Copy this address and open it in a browser for now:",

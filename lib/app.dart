@@ -59,6 +59,7 @@ class _RefreshOnResumeState extends ConsumerState<_RefreshOnResume> {
         unawaited(ref.read(historyProvider.notifier).refresh());
         unawaited(ref.read(apiCacheProvider.notifier).refresh());
         ref.invalidate(localFilesProvider);
+        ref.invalidate(missingFontsProvider);
       },
     );
   }

@@ -6,6 +6,46 @@ import "dart:convert";
 /// Placeholder in a URL template that stands for the looked-up word.
 const webDictionaryWordPlaceholder = "<word>";
 
+/// A question AI dictionaries can ask. Several share one, and each keeps only
+/// its [id], so editing it here changes them all.
+class PromptTemplate {
+  final String id;
+  final String name;
+
+  /// `<word>` becomes the looked-up text.
+  final String text;
+
+  const PromptTemplate({required this.id, this.name = "", this.text = ""});
+
+  factory PromptTemplate.fromJson(Map<String, dynamic> json) => PromptTemplate(
+    id: json["id"] as String,
+    name: json["name"] as String? ?? "",
+    text: json["text"] as String? ?? "",
+  );
+
+  Map<String, dynamic> toJson() => {"id": id, "name": name, "text": text};
+
+  /// [text] with the placeholder filled in for [query]. Without a placeholder
+  /// the looked-up text follows on a line of its own.
+  String fill(String query) {
+    final word = query.trim().replaceAll(RegExp(r"\s+"), " ");
+    if (text.trim().isEmpty) return word;
+    return text.contains(webDictionaryWordPlaceholder)
+        ? text.replaceAll(webDictionaryWordPlaceholder, word)
+        : "${text.trimRight()}\n$word";
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PromptTemplate &&
+      other.id == id &&
+      other.name == name &&
+      other.text == text;
+
+  @override
+  int get hashCode => Object.hash(id, name, text);
+}
+
 /// How a web dictionary that is a chat page (an AI site) gets the word:
 /// the prompt is typed into the page's input box and sent.
 class WebDictionaryChat {
@@ -15,7 +55,7 @@ class WebDictionaryChat {
   /// CSS selector of the send button. Empty presses Enter in the box.
   final String submitSelector;
 
-  /// `<word>` becomes the looked-up text. Empty types just that text.
+  /// Id of a [PromptTemplate] in the library.
   final String prompt;
 
   /// The input box is a rich editor (contenteditable) rather than a
@@ -59,8 +99,6 @@ class WebDictionaryChat {
     );
   }
 
-  String promptFor(String text) => fillWebDictionaryPrompt(prompt, text);
-
   @override
   bool operator ==(Object other) =>
       other is WebDictionaryChat &&
@@ -72,14 +110,6 @@ class WebDictionaryChat {
   @override
   int get hashCode =>
       Object.hash(inputSelector, submitSelector, prompt, richEditor);
-}
-
-/// [template] with the placeholder filled in for [query]. An empty
-/// template gives the text itself.
-String fillWebDictionaryPrompt(String template, String query) {
-  final text = query.trim().replaceAll(RegExp(r"\s+"), " ");
-  if (template.trim().isEmpty) return text;
-  return template.replaceAll(webDictionaryWordPlaceholder, text);
 }
 
 /// Supported quick reasoning-effort values on [WebDictionaryApi].
@@ -130,7 +160,7 @@ Object? _canonicalizeJson(Object? value) {
 /// A dictionary answered by an AI API instead of a page. The service, its
 /// key and its address are set once in the AI settings and shared by
 /// every API dictionary that uses that service; a dictionary picks the
-/// service, the model and its prompts.
+/// service, the model and a prompt template.
 class WebDictionaryApi {
   /// Id of an `AiConnection` in the library.
   final String provider;
@@ -138,7 +168,7 @@ class WebDictionaryApi {
   /// Model id. Required; there is no default model.
   final String model;
 
-  /// `<word>` becomes the looked-up text.
+  /// Id of a [PromptTemplate] in the library.
   final String prompt;
 
   /// One of [apiReasoningEffortValues].
@@ -207,8 +237,6 @@ class WebDictionaryApi {
     });
   }
 
-  String promptFor(String text) => fillWebDictionaryPrompt(prompt, text);
-
   @override
   bool operator ==(Object other) =>
       other is WebDictionaryApi &&
@@ -257,6 +285,9 @@ class WebDictionaryConfig {
   bool get isChat => chat != null;
 
   bool get isApi => api != null;
+
+  /// Id of the [PromptTemplate] an AI dictionary asks with, else null.
+  String? get prompt => api?.prompt ?? chat?.prompt;
 
   factory WebDictionaryConfig.fromJson(Map<String, dynamic> json) {
     return WebDictionaryConfig(

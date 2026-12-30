@@ -17,7 +17,7 @@ import "package:dictbund/state/providers.dart";
 import "package:dictbund/state/sync_state.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart";
-import "package:flutter/services.dart" show rootBundle;
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path_provider/path_provider.dart";
@@ -40,6 +40,10 @@ int? _resolveRemoteDebugPort(List<String> args, AppSettings settings) {
 Future<void> main(List<String> args) async {
   final startWatch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  // Flutter starts with a grey status bar on Android.
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(statusBarColor: Color(0x00000000)),
+  );
   final directory = await getApplicationSupportDirectory();
   await AppLog.instance.initialize(directory);
   final data = await rootBundle.load("assets/languages.json.gz");

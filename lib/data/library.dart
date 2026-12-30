@@ -222,7 +222,7 @@ class Preset {
 
 /// Everything the user set up. Immutable: every change makes a new one.
 class Library {
-  static const formatVersion = 2;
+  static const formatVersion = 3;
 
   final List<DictionaryEntry> dictionaries;
   final List<Preset> presets;
@@ -230,10 +230,14 @@ class Library {
   /// The AI services API dictionaries can use, without address or key.
   final List<AiConnection> services;
 
+  /// The questions the AI dictionaries choose from.
+  final List<PromptTemplate> prompts;
+
   const Library({
     this.dictionaries = const [],
     this.presets = const [],
     this.services = AiConnection.defaults,
+    this.prompts = const [],
   });
 
   static const empty = Library();
@@ -253,6 +257,21 @@ class Library {
   }
 
   AiConnection? service(String id) => AiConnection.find(services, id);
+
+  PromptTemplate? prompt(String id) =>
+      prompts.where((p) => p.id == id).firstOrNull;
+
+  /// What the AI dictionary [entry] asks about [text].
+  String questionOf(DictionaryEntry entry, String text) =>
+      (prompt(entry.web?.prompt ?? "") ?? const PromptTemplate(id: "")).fill(
+        text,
+      );
+
+  /// The dictionaries that ask with the prompt template [id].
+  List<DictionaryEntry> dictionariesAsking(String id) => [
+    for (final d in dictionaries)
+      if (d.web?.prompt == id) d,
+  ];
 
   /// What a new API dictionary starts with.
   String get defaultServiceId =>
@@ -296,6 +315,11 @@ class Library {
       dictionaries: dictionaries,
       presets: presets,
       services: AiConnection.listFromJson(json["services"]),
+      prompts: [
+        for (final item in json["prompts"] as List? ?? const [])
+          if (item is Map && item["id"] is String)
+            PromptTemplate.fromJson(item.cast<String, dynamic>()),
+      ],
     );
   }
 
@@ -306,6 +330,7 @@ class Library {
     "presets": [for (final p in presets) p.toJson()],
     if (!AiConnection.isDefaultList(services))
       "services": [for (final s in services) s.toJson()],
+    if (prompts.isNotEmpty) "prompts": [for (final p in prompts) p.toJson()],
   };
 
   String encode() => const JsonEncoder.withIndent(" ").convert(toJson());
@@ -317,10 +342,12 @@ class Library {
     List<DictionaryEntry>? dictionaries,
     List<Preset>? presets,
     List<AiConnection>? services,
+    List<PromptTemplate>? prompts,
   }) => Library(
     dictionaries: dictionaries ?? this.dictionaries,
     presets: presets ?? this.presets,
     services: services ?? this.services,
+    prompts: prompts ?? this.prompts,
   );
 
   // Changes. Each returns a new library.
@@ -405,6 +432,20 @@ class Library {
     services: [
       for (final s in services)
         if (s.id != id) s,
+    ],
+  );
+
+  /// Replaces the prompt template with the same id, or adds it at the end.
+  Library putPrompt(PromptTemplate prompt) => copyWith(
+    prompts: this.prompt(prompt.id) == null
+        ? [...prompts, prompt]
+        : [for (final p in prompts) p.id == prompt.id ? prompt : p],
+  );
+
+  Library removePrompt(String id) => copyWith(
+    prompts: [
+      for (final p in prompts)
+        if (p.id != id) p,
     ],
   );
 

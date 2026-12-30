@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:io";
 
 import "package:dictbund/data/library.dart";
+import "package:dictbund/state/providers.dart";
 import "package:dictbund/ui/css_code_controller.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/theme.dart";
@@ -10,6 +11,7 @@ import "package:dictbund/web/css_tools.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/services.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
 bool get canPreviewCss => !kIsWeb && Platform.isWindows;
@@ -101,6 +103,7 @@ class _CssWorkbenchState extends State<CssWorkbench> {
   }
 
   String _compactAtRule(String atRule) {
+    if (!atRule.startsWith("@")) return "&";
     final lower = atRule.toLowerCase();
     if (lower.startsWith("@scope")) return "@scope";
     if (lower.startsWith("@media")) {
@@ -794,6 +797,10 @@ class _CssWorkbenchState extends State<CssWorkbench> {
                       child: WebDictionaryPage(
                         dictionary: _sample,
                         word: _query,
+                        prompt: ProviderScope.containerOf(
+                          context,
+                          listen: false,
+                        ).read(libraryProvider).questionOf(_sample, _query),
                         preview: _preview,
                       ),
                     ),

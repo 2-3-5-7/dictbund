@@ -259,12 +259,44 @@ void main() {
 
   group("Web dictionaries", () {
     test("prompts take the text with its spaces tidied", () {
-      final chat = WebDictionaryChat.fromJson({
-        "input": "textarea",
-        "prompt": "<word> 请用中文解释",
-      });
-      expect(chat.promptFor("Haus"), "Haus 请用中文解释");
-      expect(chat.promptFor("Wie  geht es?"), "Wie geht es? 请用中文解释");
+      const prompt = PromptTemplate(id: "p", text: "<word> 请用中文解释");
+      expect(prompt.fill("Haus"), "Haus 请用中文解释");
+      expect(prompt.fill("Wie  geht es?"), "Wie geht es? 请用中文解释");
+      // Without a place for it, the text still gets asked.
+      const plain = PromptTemplate(id: "p", text: "解释：");
+      expect(plain.fill("Haus"), "解释：\nHaus");
+    });
+
+    test("dictionaries share a prompt template by its id", () {
+      const chat = DictionaryEntry(
+        id: "a",
+        name: "Chat",
+        web: WebDictionaryConfig(
+          urlTemplate: "https://chat.example.com",
+          chat: WebDictionaryChat(inputSelector: "textarea", prompt: "p"),
+        ),
+      );
+      const api = DictionaryEntry(
+        id: "b",
+        name: "API",
+        web: WebDictionaryConfig(
+          urlTemplate: "",
+          api: WebDictionaryApi(provider: "x", model: "m", prompt: "p"),
+        ),
+      );
+      const library = Library(
+        dictionaries: [chat, api],
+        prompts: [PromptTemplate(id: "p", name: "单词", text: "Define <word>")],
+      );
+      final read = Library.decode(library.encode());
+      expect(read.prompts, library.prompts);
+      expect(read.dictionariesAsking("p").map((d) => d.id), ["a", "b"]);
+      final edited = read.putPrompt(
+        const PromptTemplate(id: "p", name: "单词", text: "Explain <word>"),
+      );
+      for (final d in edited.dictionaries) {
+        expect(edited.questionOf(d, "Haus"), "Explain Haus");
+      }
     });
 
     test("web queries encode spaces and punctuation", () {

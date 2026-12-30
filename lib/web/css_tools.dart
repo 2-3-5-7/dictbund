@@ -134,7 +134,8 @@ class CssDebugRule {
   /// Nearest explanatory comment for this selector or rule.
   final String? comment;
 
-  /// Enclosing conditional/scope at-rule headers in outer-to-inner order.
+  /// Enclosing conditional/scope at-rule headers in outer-to-inner order. A
+  /// selector that has other rules nested in it counts as one of them.
   final List<String> atRules;
 
   /// Character span of this selector in the original CSS text.
@@ -208,6 +209,77 @@ String composeDebugCss(List<CssDebugRule> rules, Set<int> disabledIds) {
   }
   closeTo(0);
   return out.toString().trim();
+}
+
+/// Whether the block opened at [openBrace] has other blocks nested in it.
+bool cssBlockHasNestedRules(String css, int openBrace) {
+  var i = openBrace + 1;
+  while (i < css.length) {
+    final c = css[i];
+    if (c == "/" && i + 1 < css.length && css[i + 1] == "*") {
+      i = _skipComment(css, i, css.length);
+      continue;
+    }
+    if (c == '"' || c == "'") {
+      i = _skipString(css, i, css.length);
+      continue;
+    }
+    if (c == "{") return true;
+    if (c == "}") return false;
+    i++;
+  }
+  return false;
+}
+
+/// The selector of [rule] written out in full, without CSS nesting, so it can
+/// be used in `querySelectorAll`.
+String resolveNestedSelector(CssDebugRule rule) {
+  String? parent;
+  for (final header in rule.atRules) {
+    if (header.startsWith("@")) continue;
+    parent = parent == null ? header : _nestSelector(parent, header);
+  }
+  return parent == null ? rule.selector : _nestSelector(parent, rule.selector);
+}
+
+/// Replaces `&` in [selector] with [parent]. A part of the list without `&`
+/// means a descendant of [parent].
+String _nestSelector(String parent, String selector) {
+  final parts = <String>[];
+  final part = StringBuffer();
+  var hasParent = false;
+  var depth = 0;
+
+  void flush() {
+    final text = part.toString().trim();
+    if (text.isNotEmpty) parts.add(hasParent ? text : ":is($parent) $text");
+    part.clear();
+    hasParent = false;
+  }
+
+  var i = 0;
+  while (i < selector.length) {
+    final c = selector[i];
+    if (c == '"' || c == "'") {
+      final end = _skipString(selector, i, selector.length);
+      part.write(selector.substring(i, end));
+      i = end;
+      continue;
+    }
+    if (c == "(" || c == "[") depth++;
+    if (c == ")" || c == "]") depth--;
+    if (c == "," && depth == 0) {
+      flush();
+    } else if (c == "&") {
+      hasParent = true;
+      part.write(":is($parent)");
+    } else {
+      part.write(c);
+    }
+    i++;
+  }
+  flush();
+  return parts.join(", ");
 }
 
 /// Extracts the root selector from a `@scope (<root>)` at-rule header, or null.
@@ -430,9 +502,69 @@ class _CssParser {
         continue;
       }
 
-      i = _parseStyleRule(i, end, atRules, pendingComment);
+      final declarationEnd = atRules.any((header) => !header.startsWith("@"))
+          ? _findDeclarationEnd(i, end)
+          : null;
+      if (declarationEnd != null) {
+        _addNestedDeclaration(i, declarationEnd, atRules, pendingComment);
+        i = declarationEnd;
+      } else {
+        i = _parseStyleRule(i, end, atRules, pendingComment);
+      }
       pendingComment = null;
     }
+  }
+
+  /// End of the declaration at [start], or null if a nested rule starts there.
+  int? _findDeclarationEnd(int start, int end) {
+    var i = start;
+    var parenDepth = 0;
+    while (i < end) {
+      final c = css[i];
+      if (c == "/" && i + 1 < end && css[i + 1] == "*") {
+        i = _skipComment(css, i, end);
+        continue;
+      }
+      if (c == '"' || c == "'") {
+        i = _skipString(css, i, end);
+        continue;
+      }
+      if (c == "(") {
+        parenDepth++;
+      } else if (c == ")" && parenDepth > 0) {
+        parenDepth--;
+      } else if (parenDepth == 0 && c == "{") {
+        return null;
+      } else if (parenDepth == 0 && c == ";") {
+        return i + 1;
+      }
+      i++;
+    }
+    return end;
+  }
+
+  /// A declaration next to nested rules applies to the enclosing selector.
+  void _addNestedDeclaration(
+    int start,
+    int end,
+    List<String> atRules,
+    String? comment,
+  ) {
+    final body = minifyCss(css.substring(start, end));
+    if (body.isEmpty || body == ";") return;
+    rules.add(
+      CssDebugRule(
+        id: rules.length,
+        selector: "&",
+        declarationSummary: _summarizeDeclarations(body),
+        body: body,
+        section: currentSection,
+        comment: comment,
+        atRules: atRules,
+        startOffset: start,
+        endOffset: end,
+      ),
+    );
   }
 
   int _parseAtRule(
@@ -528,6 +660,13 @@ class _CssParser {
     final closePos = _findMatchingBrace(bracePos, end);
 
     final rawSelectorSpan = css.substring(start, bracePos);
+    if (cssBlockHasNestedRules(css, bracePos)) {
+      parseBlock(bracePos + 1, closePos, [
+        ...atRules,
+        _stripCommentsAndCollapse(rawSelectorSpan),
+      ]);
+      return closePos < end ? closePos + 1 : end;
+    }
     final rawBody = css.substring(bracePos + 1, closePos);
     final cleanBody = minifyCss(rawBody);
     final summary = _summarizeDeclarations(cleanBody);

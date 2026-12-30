@@ -7,6 +7,7 @@ import "package:dictbund/ui/source_fields.dart";
 import "package:dictbund/ui/css_code_controller.dart";
 import "package:dictbund/ui/css_workbench.dart";
 import "package:dictbund/ui/entry_actions.dart";
+import "package:dictbund/ui/prompt_templates.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
@@ -28,11 +29,16 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
   late WebDictionaryApi _api = _initialApi();
 
   late final _defaultService = ref.read(libraryProvider).defaultServiceId;
+  late final _defaultPrompt =
+      ref.read(libraryProvider).prompts.firstOrNull?.id ?? "";
 
   WebDictionaryApi _initialApi() {
     final old = _old?.api;
     if (old == null) {
-      return WebDictionaryApi(provider: _defaultService);
+      return WebDictionaryApi(
+        provider: _defaultService,
+        prompt: _defaultPrompt,
+      );
     }
     if (old.provider.trim().isEmpty) {
       return old.copyWith(provider: _defaultService);
@@ -57,7 +63,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     text: _old?.chat?.inputSelector ?? (_isChat ? "textarea" : ""),
   );
   late final _submit = TextEditingController(text: _old?.chat?.submitSelector);
-  late final _prompt = TextEditingController(text: _old?.chat?.prompt);
+  late String _prompt = _old?.chat?.prompt ?? _defaultPrompt;
   late final _css = CssCodeEditingController(text: _old?.css);
   late final bool _richEditor = _old?.chat?.richEditor ?? false;
   late bool _adBlock = _old?.adBlock ?? true;
@@ -72,7 +78,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     _name.addListener(_onNameChanged);
     _url.addListener(_onUrlChanged);
     _input.addListener(_onInputChanged);
-    for (final c in [_label, _submit, _prompt, _css]) {
+    for (final c in [_label, _submit, _css]) {
       c.addListener(_scheduleSave);
     }
   }
@@ -84,10 +90,10 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
     _name.removeListener(_onNameChanged);
     _url.removeListener(_onUrlChanged);
     _input.removeListener(_onInputChanged);
-    for (final c in [_label, _submit, _prompt, _css]) {
+    for (final c in [_label, _submit, _css]) {
       c.removeListener(_scheduleSave);
     }
-    for (final c in [_name, _label, _url, _input, _submit, _prompt, _css]) {
+    for (final c in [_name, _label, _url, _input, _submit, _css]) {
       c.dispose();
     }
     super.dispose();
@@ -136,7 +142,7 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                 .copyWith(
                   inputSelector: _input.text.trim(),
                   submitSelector: _submit.text.trim(),
-                  prompt: _prompt.text,
+                  prompt: _prompt,
                   richEditor: _richEditor,
                 )
           : null,
@@ -465,7 +471,14 @@ class _DictionaryFormState extends ConsumerState<DictionaryForm> {
                       key: const ValueKey("formUrl"),
                     ),
                     if (_isChat) ...[
-                      _field(_prompt, s.prompt, help: s.promptHelp, lines: 2),
+                      PromptField(
+                        value: _prompt,
+                        onChanged: (v) {
+                          setState(() => _prompt = v);
+                          _saveNow();
+                        },
+                      ),
+                      const SizedBox(height: 8),
                       _field(
                         _input,
                         s.inputSelector,

@@ -1,9 +1,12 @@
 #include "flutter_window.h"
 
+#include <dwrite.h>
 #include <flutter/standard_method_codec.h>
+#include <wrl/client.h>
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -98,6 +101,33 @@ bool ReadBoolArg(const flutter::EncodableMap& map,
   return fallback;
 }
 
+// The names in |names| that DirectWrite, which Flutter draws with, does not
+// find among the installed fonts. Empty when the fonts cannot be read.
+flutter::EncodableList MissingFonts(const flutter::EncodableList& names) {
+  flutter::EncodableList missing;
+  Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+  Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+  if (FAILED(DWriteCreateFactory(
+          DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+          reinterpret_cast<IUnknown**>(factory.GetAddressOf()))) ||
+      FAILED(factory->GetSystemFontCollection(&fonts, TRUE))) {
+    return missing;
+  }
+  for (const auto& value : names) {
+    const auto* name = std::get_if<std::string>(&value);
+    if (!name) continue;
+    // Font names asked for here are plain ASCII.
+    const std::wstring wide(name->begin(), name->end());
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(fonts->FindFamilyName(wide.c_str(), &index, &exists)) &&
+        !exists) {
+      missing.push_back(value);
+    }
+  }
+  return missing;
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -179,6 +209,13 @@ void FlutterWindow::SetupDesktopChannel() {
         if (call.method_name() == "focusView") {
           FocusChildContent();
           result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (call.method_name() == "missingFonts") {
+          const auto* names =
+              std::get_if<flutter::EncodableList>(call.arguments());
+          result->Success(flutter::EncodableValue(
+              names ? MissingFonts(*names) : flutter::EncodableList()));
           return;
         }
         result->NotImplemented();

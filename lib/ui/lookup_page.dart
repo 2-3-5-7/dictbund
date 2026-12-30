@@ -947,11 +947,12 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
     final duplicateNames = _duplicateNames();
     final palette = Palette.of(context);
     final apiCache = ref.watch(apiCacheProvider);
+    final library = ref.watch(libraryProvider);
     bool hasApiCache(DictionaryEntry d) {
       final api = d.web?.api;
       if (api == null) return false;
       return apiCache.hasCandidate(
-        prompt: api.promptFor(widget.query),
+        prompt: library.questionOf(d, widget.query),
         provider: api.provider,
         model: api.model,
         options: api.cacheOptionsSignature,
@@ -969,7 +970,7 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
 
     if (MediaQuery.sizeOf(context).width >= wideLayoutWidth) {
       final style = Theme.of(context).textTheme.bodyMedium!
-          .copyWith(fontSize: 14);
+          .copyWith(fontSize: 14, letterSpacing: 0);
       final saved = ref.watch(
         settingsProvider.select((s) => s.dictionaryWidth),
       );
@@ -1150,17 +1151,22 @@ class _ResultTabsState extends ConsumerState<ResultTabs>
     DictionaryEntry dictionary,
     bool active,
   ) {
+    final prompt = ref
+        .watch(libraryProvider)
+        .questionOf(dictionary, widget.query);
     switch (dictionary.kind) {
       case DictionaryKind.web || DictionaryKind.chat:
         return WebDictionaryPage(
           word: widget.query,
           dictionary: dictionary,
+          prompt: prompt,
           onLoadStateChanged: (state) => _onWebLoadState(index, state),
         );
       case DictionaryKind.api:
         return ApiResult(
           config: dictionary.web!.api!,
           word: widget.query,
+          prompt: prompt,
           dictionaryName: dictionary.name,
           active: active,
           onLoadStateChanged: (state) => _onWebLoadState(index, state),

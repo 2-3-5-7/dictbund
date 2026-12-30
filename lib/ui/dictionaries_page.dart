@@ -15,6 +15,7 @@ import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/entry_actions.dart";
+import "package:dictbund/ui/prompt_templates.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
@@ -215,10 +216,36 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
     final showAdd = widget.wide && gIndex == 0;
     final showLocalTools =
         kind == DictionaryKind.local && widget.folders.isNotEmpty;
-    if (!showAdd && !showLocalTools) return null;
+    final showAiTools =
+        kind == DictionaryKind.chat || kind == DictionaryKind.api;
+    if (!showAdd && !showLocalTools && !showAiTools) return null;
+    Widget tool(String key, String tip, IconData icon, VoidCallback onTap) =>
+        IconButton(
+          key: ValueKey(key),
+          tooltip: tip,
+          visualDensity: VisualDensity.compact,
+          iconSize: 18,
+          color: palette.inkSoft,
+          onPressed: onTap,
+          icon: Icon(icon),
+        );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (kind == DictionaryKind.api)
+          tool(
+            "apiServicesBtn",
+            s.apiSettings,
+            Icons.smart_toy_outlined,
+            () => unawaited(openApiSettings(context)),
+          ),
+        if (showAiTools)
+          tool(
+            "promptTemplates_${kind.name}",
+            s.prompt,
+            Icons.text_snippet_outlined,
+            () => unawaited(openPromptTemplates(context)),
+          ),
         if (showLocalTools) ...[
           IconButton(
             key: const ValueKey("localRefreshBtn"),
@@ -250,7 +277,7 @@ class _DictionaryListState extends ConsumerState<_DictionaryList> {
           ),
         ],
         if (showAdd) ...[
-          if (showLocalTools) const SizedBox(width: 6),
+          if (showLocalTools || showAiTools) const SizedBox(width: 6),
           FilledButton.icon(
             key: const ValueKey("addDictionary"),
             onPressed: () => unawaited(showAddDictionarySheet(context, ref)),

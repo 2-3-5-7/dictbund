@@ -7,6 +7,7 @@
 
 import "dart:io";
 
+import "package:dictbund/platform/windows_fonts.dart";
 import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -59,27 +60,14 @@ class Palette {
   static Palette of(BuildContext context) => light;
 }
 
-/// Headings: prefer installed Noto Sans CJK SC on Windows, falling back to
-/// Microsoft YaHei UI and system serifs so no font files ship with the app.
-List<String> get headingFonts => [
-  if (!kIsWeb && Platform.isWindows) "Noto Sans CJK SC",
-  if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
-  "Georgia",
-  "Noto Serif",
-  "Noto Serif CJK SC",
-  "Source Han Serif SC",
-  "Songti SC",
-  "SimSun",
-  "serif",
-];
-
-/// Body text. On Windows, prefer system-installed Noto Sans CJK SC and fall
-/// back cleanly to Microsoft YaHei UI so Chinese text stays consistent even on
-/// PCs without Noto installed.
-List<String> get bodyFonts => [
-  "Noto Sans CJK SC",
+/// What [latinFont] lacks, such as Chinese, comes from the first of these that
+/// is installed. The same list serves every system: Windows has or gets the
+/// first four, and Android, which knows none by name, uses its own Noto Sans.
+const fallbackFonts = [
+  "Segoe UI",
+  chineseFont,
   "Source Han Sans SC",
-  if (!kIsWeb && Platform.isWindows) "Microsoft YaHei UI",
+  "Microsoft YaHei UI",
   "PingFang SC",
 ];
 
@@ -125,16 +113,11 @@ ThemeData buildTheme(Palette p) {
         TargetPlatform.macOS: _QuietFadeTransitionsBuilder(),
       },
     ),
-    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
-    fontFamilyFallback: bodyFonts,
+    fontFamily: latinFont,
+    fontFamilyFallback: fallbackFonts,
   );
-  TextStyle? serif(TextStyle? style, {FontWeight weight = FontWeight.w600}) =>
-      style?.copyWith(
-        fontFamily: headingFonts.first,
-        fontFamilyFallback: [...headingFonts.skip(1), ...bodyFonts],
-        fontWeight: weight,
-        color: p.ink,
-      );
+  TextStyle? heading(TextStyle? style) =>
+      style?.copyWith(fontWeight: FontWeight.w600, color: p.ink);
   final text = base.textTheme;
   final cardRadius = BorderRadius.circular(12);
   final controlRadius = BorderRadius.circular(9);
@@ -151,21 +134,21 @@ ThemeData buildTheme(Palette p) {
   final buttonText = TextStyle(
     fontSize: 14,
     fontWeight: FontWeight.w400,
-    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
-    fontFamilyFallback: bodyFonts,
+    fontFamily: latinFont,
+    fontFamilyFallback: fallbackFonts,
   );
   final navLabelText = TextStyle(
     fontSize: 12,
     fontWeight: FontWeight.w400,
-    fontFamily: !kIsWeb && Platform.isWindows ? "Noto Sans CJK SC" : null,
-    fontFamilyFallback: bodyFonts,
+    fontFamily: latinFont,
+    fontFamilyFallback: fallbackFonts,
   );
   return base.copyWith(
     textTheme: text.copyWith(
-      displaySmall: serif(text.displaySmall),
-      headlineMedium: serif(text.headlineMedium),
-      headlineSmall: serif(text.headlineSmall),
-      titleLarge: serif(text.titleLarge),
+      displaySmall: heading(text.displaySmall),
+      headlineMedium: heading(text.headlineMedium),
+      headlineSmall: heading(text.headlineSmall),
+      titleLarge: heading(text.titleLarge),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: p.paper,
@@ -173,7 +156,7 @@ ThemeData buildTheme(Palette p) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: serif(text.titleLarge),
+      titleTextStyle: heading(text.titleLarge),
     ),
     dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
     scrollbarTheme: ScrollbarThemeData(
@@ -323,8 +306,24 @@ ThemeData buildTheme(Palette p) {
         side: BorderSide(color: p.line),
       ),
     ),
+    // Material's own list sizes, without the space it adds between letters,
+    // which makes names look loose.
     listTileTheme: ListTileThemeData(
       iconColor: p.inkSoft,
+      titleTextStyle: text.bodyLarge?.copyWith(
+        fontSize: 16,
+        height: 1.5,
+        leadingDistribution: TextLeadingDistribution.even,
+        letterSpacing: 0,
+        color: p.ink,
+      ),
+      subtitleTextStyle: text.bodyMedium?.copyWith(
+        fontSize: 14,
+        height: 1.43,
+        leadingDistribution: TextLeadingDistribution.even,
+        letterSpacing: 0,
+        color: p.inkSoft,
+      ),
       shape: RoundedRectangleBorder(borderRadius: cardRadius),
     ),
     switchTheme: SwitchThemeData(

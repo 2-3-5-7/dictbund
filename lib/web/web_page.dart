@@ -132,6 +132,9 @@ class WebDictionaryPage extends StatefulWidget {
   final String word;
   final DictionaryEntry dictionary;
 
+  /// What a chat page is asked, with [word] already in it.
+  final String prompt;
+
   /// Only the user-opened Windows CSS workbench supplies this controller.
   final CssPreview? preview;
 
@@ -142,6 +145,7 @@ class WebDictionaryPage extends StatefulWidget {
     super.key,
     required this.word,
     required this.dictionary,
+    required this.prompt,
     this.preview,
     this.onLoadStateChanged,
   });
@@ -177,7 +181,9 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
     final controller = _controller;
     if (controller == null) return;
     if (_config.isChat) {
-      if (widget.word != old.word || _config.chat != old.dictionary.web?.chat) {
+      if (widget.word != old.word ||
+          widget.prompt != old.prompt ||
+          _config.chat != old.dictionary.web?.chat) {
         _restartChat();
       }
       return;
@@ -204,7 +210,7 @@ class _WebDictionaryPageState extends State<WebDictionaryPage> {
   Map<String, Object> _chatOptions(WebDictionaryChat chat) =>
       webDictionaryChatOptions(
         token: _chatToken,
-        text: chat.promptFor(widget.word),
+        text: widget.prompt,
         inputSelector: chat.inputSelector,
         submitSelector: chat.submitSelector,
         richEditor: chat.richEditor,

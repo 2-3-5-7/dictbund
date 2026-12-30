@@ -85,6 +85,7 @@ class _LibraryDiff {
     ..._dictionaries(),
     ..._presets(),
     ..._services(),
+    ..._prompts(),
   ];
 
   String _service(AiConnection service) => service.name.isNotEmpty
@@ -115,6 +116,32 @@ class _LibraryDiff {
       if (to.service(before.id) != null) continue;
       final name = _service(before);
       yield _t("删除 AI 服务“$name”", "Remove AI service “$name”");
+    }
+  }
+
+  Iterable<String> _prompts() sync* {
+    for (final after in to.prompts) {
+      final before = from.prompt(after.id);
+      final name = _clean(after.name);
+      if (before == null) {
+        yield _t("新增提示词模板“$name”", "Add prompt template “$name”");
+        continue;
+      }
+      if (before.name != after.name) {
+        final old = _clean(before.name);
+        yield _t(
+          "提示词模板“$old”改名为“$name”",
+          "Rename prompt template “$old” to “$name”",
+        );
+      }
+      if (before.text != after.text) {
+        yield _t("修改提示词模板“$name”", "Change prompt template “$name”");
+      }
+    }
+    for (final before in from.prompts) {
+      if (to.prompt(before.id) != null) continue;
+      final name = _clean(before.name);
+      yield _t("删除提示词模板“$name”", "Remove prompt template “$name”");
     }
   }
 
@@ -248,7 +275,7 @@ class _LibraryDiff {
     "css" => "CSS",
     "adBlock" => _t("去广告", "ad blocking"),
     "mdx" => _t("词典文件", "files"),
-    "chat.prompt" || "api.prompt" => _t("提示词", "prompt"),
+    "chat.prompt" || "api.prompt" => _t("提示词模板", "prompt template"),
     "api.provider" => _t("AI 服务", "AI service"),
     "api.model" => _t("模型", "model"),
     "api.reasoningEffort" => _t("推理强度", "reasoning effort"),

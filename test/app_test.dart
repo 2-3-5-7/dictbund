@@ -53,12 +53,12 @@ Library sampleLibrary() => const Library(
       name: "ChatGPT Definition (zh-CN)",
       web: WebDictionaryConfig(
         urlTemplate: "https://chatgpt.com/",
-        chat: WebDictionaryChat(
-          inputSelector: "textarea",
-          prompt: "Translate <word>",
-        ),
+        chat: WebDictionaryChat(inputSelector: "textarea", prompt: "translate"),
       ),
     ),
+  ],
+  prompts: [
+    PromptTemplate(id: "translate", name: "翻译", text: "Translate <word>"),
   ],
   presets: [
     Preset(
@@ -82,15 +82,29 @@ Library sampleLibrary() => const Library(
   ],
 );
 
-Widget app(MemoryLibraryStore store) => ProviderScope(
-  overrides: [
-    wordAnalyzerProvider.overrideWithValue(analyzer),
-    libraryStoreProvider.overrideWithValue(store),
-    initialLibraryProvider.overrideWithValue(store.library),
-    settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+/// Enough for the heading that leads to the AI services.
+const oneApiDictionary = Library(
+  dictionaries: [
+    DictionaryEntry(
+      id: "api",
+      name: "First",
+      web: WebDictionaryConfig(urlTemplate: "", api: WebDictionaryApi()),
+    ),
   ],
-  child: const DictBundApp(),
 );
+
+Widget app(MemoryLibraryStore store, {List<String> missingFonts = const []}) {
+  return ProviderScope(
+    overrides: [
+      missingFontsProvider.overrideWith((ref) async => missingFonts),
+      wordAnalyzerProvider.overrideWithValue(analyzer),
+      libraryStoreProvider.overrideWithValue(store),
+      initialLibraryProvider.overrideWithValue(store.library),
+      settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+    ],
+    child: const DictBundApp(),
+  );
+}
 
 /// A Chinese system at [width] by [height].
 void screen(WidgetTester tester, double width, double height) {
@@ -147,6 +161,7 @@ void main() {
                   model: "openai/gpt-4o-mini",
                 ),
                 word: word,
+                prompt: word,
                 active: active,
               ),
             ),
@@ -186,6 +201,20 @@ void main() {
       Brightness.light,
     );
     expect(find.text("学习语言"), findsNothing);
+  });
+
+  testWidgets("missing fonts are told at start and listed in settings", (
+    tester,
+  ) async {
+    screen(tester, 1280, 2000);
+    await tester.pumpWidget(
+      app(MemoryLibraryStore(), missingFonts: const ["Roboto"]),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining("缺少字体"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey("missingFonts")), findsOneWidget);
   });
 
   testWidgets("picker is filtered and manual choices expire on resubmit", (
@@ -782,10 +811,21 @@ void main() {
       find.byKey(const ValueKey("apiDictModelField")),
       "openai/gpt-4o-mini",
     );
+    expect(find.text("请选择提示词模板"), findsOneWidget);
+    // A template made from here is chosen at once.
+    final addPrompt = find.byKey(const ValueKey("promptAdd"));
+    await tester.ensureVisible(addPrompt);
+    await tester.tap(addPrompt);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey("promptName")), "德语单词");
     await tester.enterText(
-      find.byKey(const ValueKey("apiPrompt")),
+      find.byKey(const ValueKey("promptText")),
       "Explain <word>",
     );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text("请选择提示词模板"), findsNothing);
+    expect(find.text("德语单词"), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(BackButton));
@@ -793,10 +833,54 @@ void main() {
     final api = store.library.dictionaries.single.web!.api!;
     expect(api.provider, AiService.openrouter.name);
     expect(api.model, "openai/gpt-4o-mini");
-    expect(api.promptFor("Haus"), "Explain Haus");
+    expect(api.prompt, store.library.prompts.single.id);
+    expect(
+      store.library.questionOf(store.library.dictionaries.single, "Haus"),
+      "Explain Haus",
+    );
+
+    // The heading of the AI dictionaries leads to the same templates.
+    await tester.tap(find.byKey(const ValueKey("promptTemplates_api")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("德语单词"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("editorDelete")));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("My API"), findsWidgets);
+    expect(find.byKey(const ValueKey("promptDeleteConfirm")), findsNothing);
+    await tester.tap(find.text("知道了"));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey("promptText")),
+      "Define <word>",
+    );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(store.library.prompts.single.text, "Define <word>");
+    // Opening a new one and leaving again adds nothing.
+    await tester.tap(find.byKey(const ValueKey("promptListAdd")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(store.library.prompts, hasLength(1));
+    // One that no dictionary uses can go.
+    await tester.tap(find.byKey(const ValueKey("promptListAdd")));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey("promptText")), "Spare");
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("未命名"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("editorDelete")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("promptDeleteConfirm")));
+    await tester.pumpAndSettle();
+    expect(store.library.prompts.single.name, "德语单词");
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text("My API"));
     await tester.pumpAndSettle();
-    expect(find.text("Explain <word>"), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("editorCopy")));
     await tester.pumpAndSettle();
@@ -951,15 +1035,16 @@ void main() {
       ProviderScope(
         overrides: [
           libraryStoreProvider.overrideWithValue(MemoryLibraryStore()),
+          initialLibraryProvider.overrideWithValue(oneApiDictionary),
           settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
           aiProfilesProvider.overrideWithValue(profiles),
         ],
         child: const DictBundApp(),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("AI 服务设置"));
+    await tester.tap(find.byKey(const ValueKey("apiServicesBtn")));
     await tester.pumpAndSettle();
     expect(find.text("本机未配置"), findsNWidgets(3));
     await tester.tap(find.text("OpenRouter"));
@@ -997,15 +1082,16 @@ void main() {
       ProviderScope(
         overrides: [
           libraryStoreProvider.overrideWithValue(store),
+          initialLibraryProvider.overrideWithValue(oneApiDictionary),
           settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
           aiProfilesProvider.overrideWithValue(profiles),
         ],
         child: const DictBundApp(),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey("nav_3")));
+    await tester.tap(find.byKey(const ValueKey("nav_1")));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("AI 服务设置"));
+    await tester.tap(find.byKey(const ValueKey("apiServicesBtn")));
     await tester.pumpAndSettle();
 
     Future<void> enter(String key, String text) =>

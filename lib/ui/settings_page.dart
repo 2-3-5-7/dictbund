@@ -8,7 +8,6 @@ import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/state/sync_state.dart";
 import "package:dictbund/ui/actions.dart";
-import "package:dictbund/ui/api_settings.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/history_page.dart";
 import "package:dictbund/ui/strings.dart";
@@ -21,7 +20,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
 
-const appVersion = "0.7.2";
+const appVersion = "0.10.0";
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -247,6 +246,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       TargetPlatform.fuchsia => true,
       _ => false,
     };
+    final missingFonts = ref.watch(missingFontsProvider).value ?? const [];
     final isWindowsUi = theme.platform == TargetPlatform.windows;
     final isAndroidUi = theme.platform == TargetPlatform.android;
     final settings = ref.watch(settingsProvider);
@@ -282,13 +282,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   Card(
                     child: Column(
                       children: [
-                        ListTile(
-                          leading: const Icon(Icons.smart_toy_outlined),
-                          title: Text(s.apiSettings),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => openApiSettings(context),
-                        ),
-                        const Divider(indent: 16, endIndent: 16),
                         ListTile(
                           key: const ValueKey("settingsSyncTile"),
                           leading: const Icon(Icons.sync_outlined),
@@ -479,6 +472,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ],
+                  if (missingFonts.isNotEmpty) ...[
+                    heading(s.missingFontsTitle),
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey("missingFonts"),
+                        leading: const Icon(Icons.font_download_outlined),
+                        title: Text(missingFonts.map(s.missingFont).join("\n")),
                       ),
                     ),
                   ],

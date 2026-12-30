@@ -284,11 +284,6 @@ class AiRequest {
     }
   }
 
-  Future<String> lookup(WebDictionaryApi api, String word) async {
-    final target = await resolve(api);
-    return chatResolved(target, [AiMessage.user(api.promptFor(word))]);
-  }
-
   Future<String> lookupResolved(ResolvedAiTarget target, String prompt) =>
       chatResolved(target, [AiMessage.user(prompt)]);
 

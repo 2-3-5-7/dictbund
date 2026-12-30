@@ -2,6 +2,7 @@
 // Palette so comments and CSS tokens stand apart without visual clash.
 
 import "package:dictbund/ui/theme.dart";
+import "package:dictbund/web/css_tools.dart";
 import "package:material_ui/material_ui.dart";
 
 /// Color scheme for CSS tokens tuned for DictBund's warm paper surface.
@@ -136,7 +137,9 @@ List<CssHighlightToken> tokenizeCssForHighlight(String css) {
     // Structural punctuation.
     if (c == "{") {
       add(i, i + 1, CssTokenKind.punctuation);
-      blockIsContainer.add(pendingContainerAtRule);
+      blockIsContainer.add(
+        pendingContainerAtRule || cssBlockHasNestedRules(css, i),
+      );
       pendingContainerAtRule = false;
       inDeclarationValue = false;
       i++;

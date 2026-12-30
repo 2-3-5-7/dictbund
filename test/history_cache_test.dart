@@ -554,6 +554,7 @@ void main() {
                 body: ApiResult(
                   config: WebDictionaryApi(provider: "custom", model: "m"),
                   word: "finden",
+                  prompt: "finden",
                   active: true,
                 ),
               ),
@@ -597,7 +598,6 @@ void main() {
         const config = WebDictionaryApi(
           provider: "custom",
           model: "test-model",
-          prompt: "Define <word>",
         );
 
         Widget buildView(WebDictionaryApi api) => ProviderScope(
@@ -617,6 +617,7 @@ void main() {
               body: ApiResult(
                 config: api,
                 word: "Haus",
+                prompt: "Define Haus",
                 dictionaryName: "My AI",
                 active: true,
               ),

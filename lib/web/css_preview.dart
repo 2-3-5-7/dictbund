@@ -60,7 +60,7 @@ String cssMatchCountScript(List<CssDebugRule> rules) {
     for (final rule in rules)
       {
         "leaf": rule.isAtRuleLeaf,
-        "selector": rule.selector,
+        "selector": resolveNestedSelector(rule),
         "scopes": [for (final at in rule.atRules) ?extractScopeRoot(at)],
       },
   ];
