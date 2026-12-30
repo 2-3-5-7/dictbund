@@ -121,6 +121,10 @@ class AndroidBridge {
     }
   }
 
+  /// Opens the system installer for a downloaded package.
+  Future<bool> installPackage(String path) async =>
+      await _channel.invokeMethod<bool>("installPackage", path) ?? false;
+
   Future<bool> hasStoragePermission() async {
     if (!_isAndroid) return true;
     try {

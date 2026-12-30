@@ -7,6 +7,8 @@ import "package:dictbund/platform/android_bridge.dart";
 import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/state/providers.dart";
 import "package:dictbund/state/sync_state.dart";
+import "package:dictbund/state/update_state.dart";
+import "package:dictbund/ui/about_page.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/history_page.dart";
@@ -19,8 +21,6 @@ import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:material_ui/material_ui.dart";
-
-const appVersion = "0.11.0";
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -238,6 +238,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
+    ref.listen(pageIndexProvider, (_, index) {
+      if (index == 3) unawaited(ref.read(updateProvider.notifier).check());
+    });
     final syncStatus = ref.watch(syncStatusProvider);
     final theme = Theme.of(context);
     final isMobile = switch (theme.platform) {
@@ -489,9 +492,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   Card(
                     child: ListTile(
                       key: const ValueKey("openAbout"),
-                      leading: const Ornament(size: 28),
+                      leading: const BookmarkedBookIcon(),
                       title: const Text("DictBund"),
-                      subtitle: Text("${s.version} $appVersion"),
+                      subtitle: Text(
+                        versionSummary(s, ref.watch(updateProvider)),
+                      ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => unawaited(
                         Navigator.of(context).push(
@@ -619,62 +624,6 @@ class _HotkeyRecorderDialogState extends State<_HotkeyRecorderDialog> {
           child: Text(s.save),
         ),
       ],
-    );
-  }
-}
-
-class AboutPage extends StatelessWidget {
-  const AboutPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Strings.of(context);
-    final theme = Theme.of(context);
-    final palette = Palette.of(context);
-    final quiet = theme.textTheme.bodyMedium?.copyWith(
-      color: palette.inkSoft,
-      height: 1.6,
-    );
-    return Scaffold(
-      appBar: AppBar(title: Text(s.about)),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              children: [
-                const BookLogo(size: 220),
-                const SizedBox(height: 16),
-                Text("DictBund", style: theme.textTheme.headlineMedium),
-                const SizedBox(height: 6),
-                Text(s.aboutTagline, style: quiet),
-                const SizedBox(height: 16),
-                const GoldRule(width: 140),
-                const SizedBox(height: 16),
-                Text("${s.version} $appVersion", style: quiet),
-                const SizedBox(height: 4),
-                Text(s.aboutInspiration, style: quiet),
-                const SizedBox(height: 4),
-                Text(s.aboutCiyue, style: quiet, textAlign: TextAlign.center),
-                const SizedBox(height: 4),
-                Text("MIT License", style: quiet),
-                const SizedBox(height: 20),
-                OutlinedButton(
-                  onPressed: () => showLicensePage(
-                    context: context,
-                    applicationName: "DictBund",
-                    applicationVersion: appVersion,
-                  ),
-                  child: Text(s.licenses),
-                ),
-                const SizedBox(height: 24),
-                const Ornament(size: 22),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -1,6 +1,8 @@
+import "dart:async";
 import "dart:io";
 
 import "package:dictbund/app.dart";
+import "package:dictbund/app_version.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library.dart";
@@ -9,14 +11,15 @@ import "package:dictbund/data/settings.dart";
 import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/data/web_config.dart";
 import "package:dictbund/api/ai_client.dart";
+import "package:dictbund/api/app_update.dart";
 import "package:dictbund/api/profile_store.dart";
 import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:dictbund/ui/api_result.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/lookup_page.dart";
-import "package:dictbund/ui/settings_page.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/state/providers.dart";
+import "package:dictbund/state/update_state.dart";
 import "package:dictbund/web/web_page.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
@@ -93,7 +96,11 @@ const oneApiDictionary = Library(
   ],
 );
 
-Widget app(MemoryLibraryStore store, {List<String> missingFonts = const []}) {
+Widget app(
+  MemoryLibraryStore store, {
+  List<String> missingFonts = const [],
+  FakeUpdates? updates,
+}) {
   return ProviderScope(
     overrides: [
       missingFontsProvider.overrideWith((ref) async => missingFonts),
@@ -101,9 +108,34 @@ Widget app(MemoryLibraryStore store, {List<String> missingFonts = const []}) {
       libraryStoreProvider.overrideWithValue(store),
       initialLibraryProvider.overrideWithValue(store.library),
       settingsStoreProvider.overrideWithValue(MemorySettingsStore()),
+      updateClientProvider.overrideWithValue(updates ?? FakeUpdates()),
     ],
     child: const DictBundApp(),
   );
+}
+
+class FakeUpdates implements UpdateClient {
+  final AppUpdate? update;
+  final finish = Completer<void>();
+  int checks = 0;
+
+  /// Null stands for no connection.
+  FakeUpdates([this.update = const AppUpdate(version: appVersion)]);
+
+  @override
+  bool get downloads => true;
+
+  @override
+  Future<AppUpdate> latest() async {
+    checks++;
+    return update ?? (throw const SocketException("offline"));
+  }
+
+  @override
+  Future<void> install(AppUpdate update, void Function(double) onProgress) {
+    onProgress(0.42);
+    return finish.future;
+  }
 }
 
 /// A Chinese system at [width] by [height].
@@ -566,6 +598,61 @@ void main() {
   test("the About page shows the version in pubspec.yaml", () {
     final pubspec = File("pubspec.yaml").readAsStringSync();
     expect(pubspec, contains("\nversion: $appVersion+"));
+    // The app shows this file's newest entry when it offers an update.
+    final changelog = File("CHANGELOG.md").readAsStringSync();
+    final newest = RegExp(r"^## (.+)$", multiLine: true).firstMatch(changelog);
+    expect(newest![1], appVersion);
+  });
+
+  testWidgets("opening the settings finds a new version to install", (
+    tester,
+  ) async {
+    screen(tester, 400, 1200);
+    final updates = FakeUpdates(
+      const AppUpdate(
+        version: "99.0.0",
+        changes: [
+          (version: "99.0.0", notes: "· 新功能"),
+          (version: "0.1.0", notes: "· 旧功能"),
+        ],
+        androidSize: 30 * 1024 * 1024,
+      ),
+    );
+    await tester.pumpWidget(app(MemoryLibraryStore(), updates: updates));
+    expect(updates.checks, 0);
+    await tester.tap(find.byKey(const ValueKey("nav_3")).last);
+    await tester.pumpAndSettle();
+    expect(find.text("版本 $appVersion · 有新版本 99.0.0"), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey("openAbout")));
+    await tester.pumpAndSettle();
+    expect(find.text("版本 $appVersion · MIT License"), findsOneWidget);
+    expect(find.text("· 新功能"), findsOneWidget);
+    expect(find.text("· 旧功能"), findsNothing);
+    expect(find.text("更新到 99.0.0（30.0 MB）"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("updateButton")));
+    await tester.pump();
+    expect(find.text("正在下载 42%"), findsOneWidget);
+    updates.finish.complete();
+    await tester.pumpAndSettle();
+    expect(find.text("更新到 99.0.0（30.0 MB）"), findsOneWidget);
+    expect(updates.checks, 1);
+  });
+
+  testWidgets("a failed check is only told when asked for", (tester) async {
+    screen(tester, 400, 1200);
+    final updates = FakeUpdates(null);
+    await tester.pumpWidget(app(MemoryLibraryStore(), updates: updates));
+    await tester.tap(find.byKey(const ValueKey("nav_3")).last);
+    await tester.pumpAndSettle();
+    expect(find.text("版本 $appVersion"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("openAbout")));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("连接失败"), findsNothing);
+    await tester.tap(find.byKey(const ValueKey("updateButton")));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("连接失败"), findsOneWidget);
+    expect(updates.checks, 2);
   });
 
   testWidgets("a long path keeps its file name", (tester) async {

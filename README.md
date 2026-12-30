@@ -24,6 +24,7 @@
   - **Windows**：全局快捷键呼出/隐藏查词窗口（默认 `Alt+F1`，可自定义；在词典标签或嵌入式 WebView2 内也能 0 延迟切回输入框全选）、双击 `Ctrl+C` 查词、`Alt + 左键双击` 取词并自动还原剪贴板（快捷查词与桌面端回车查词自动全选输入框便于直接覆盖）、查词页按 `Esc` 清空单词并回到输入框（和点输入框里的叉一样，焦点在网页里也有效）；修复了 Windows 剪贴板历史（`Win+V`）在输入框粘贴失效的问题，并记住窗口位置与尺寸。
   - **Android**：选字查词按钮（需在系统无障碍设置里开启，小米手机建议把省电策略设为“无限制”并打开自启动）：在其他应用选中文字后，屏幕侧边出现可拖动的书本按钮，点一下即半屏弹窗查词，只读取选中的文字，不保存屏幕内容；也支持系统选字菜单（`PROCESS_TEXT`）半屏弹窗查词，收紧顶部词典切换标签间距以提升单屏信息密度，历史记录回填不误弹软键盘，自动消除 Android 15 全面屏下嵌入式 WebView 的顶部虚假安全区留白。
 - **备份与 GitHub 同步**：支持本地 JSON 导出/导入，以及手动推送/拉取至 GitHub 私有仓库（自动附带 `[PC · 主机名]` / `[Android · 设备名]` 提交标记，无变更自动跳过，显示本机与 GitHub 哪边有改动、改了什么，互相覆盖前先询问并自动备份，默认同步词库并可选附带查词历史与 AI 缓存，支持还原任意历史提交，**绝不上传 API 密钥**）。
+- **应用内更新**：打开设置页时检查有没有新版本，「更新与关于」里显示改了什么；安卓直接下载并交给系统安装，Windows 打开下载页。
 - **轻量滚动日志**：自动记录启动耗时、未捕获异常、慢帧、同步与 AI 请求结果到本机应用数据目录的 `dictbund.log`（自动轮转，不记录密钥与 Token）。
 
 Linux 版暂时不能在应用内打开网页词典（Ubuntu 缺少 WPE WebKit 包），会显示网址以便在浏览器打开；目前也不提供 Linux 打包。
@@ -61,7 +62,7 @@ Linux 版暂时不能在应用内打开网页词典（Ubuntu 缺少 WPE WebKit �
 
 ## 构建与签名
 
-版本号写在 `pubspec.yaml` 和 `lib/ui/settings_page.dart` 的 `appVersion`，两处要一致（有测试检查），怎么加见 [AGENTS.md](AGENTS.md)。
+版本号写在 `pubspec.yaml` 和 `lib/app_version.dart` 的 `appVersion`，两处要一致（有测试检查），怎么加见 [AGENTS.md](AGENTS.md)。
 
 需要 Flutter 3.50.3。
 
@@ -76,7 +77,7 @@ flutter build linux                                          # Linux
 ```
 
 - **本地签名打包 Android 并安装**：支持通过 `tool/build_android.ps1` 一键打出正式签名 ARM64 Release APK 并 `adb install -r` 覆盖安装，配置说明见 [docs/signing.md](docs/signing.md)。
-- **CI 自动打包**：每次推送，GitHub Actions 会并行运行检查并打出 Android（ARM64 正式签名）和 Windows 测试包（`dictbund-<平台>-run<编号>`）。
+- **CI 自动打包**：每次推送，GitHub Actions 会并行运行检查并打出 Android（ARM64 正式签名）和 Windows 测试包（`dictbund-<平台>-run<编号>`）；`main` 分支的包在检查通过后还会放到固定的下载位置 [latest-build](https://github.com/2-3-5-7/dictbund/releases/tag/latest-build)，新的替换旧的，供应用内更新使用。
 - **图标**：原图在 `branding/`，重新生成图标见 [branding/README.md](branding/README.md)。
 
 ## 致谢

@@ -18,8 +18,10 @@ DictBund 是 Flutter 应用，主要用在 Windows 和 Android（手机、平板
 
 - **各设备尽量一致**：Windows、手机、平板用同一套界面和配置，少为某个平台做特殊处理。
 - **不写旧配置的兼容代码**：格式变了，就给用户一份转换好的新配置文件。
-- **每次交付新版本都改版本号**：`pubspec.yaml` 和 `lib/ui/settings_page.dart` 的 `appVersion` 要一致。加功能，中间一位加一；只修问题，最后一位加一；`+` 后面的构建号每次都加一。
+- **每次交付新版本都改版本号**：`pubspec.yaml` 和 `lib/app_version.dart` 的 `appVersion` 要一致，并在 [CHANGELOG.md](CHANGELOG.md) 最上面写这一版改了什么（用中文，应用的「更新与关于」会显示）。加功能，中间一位加一；只修问题，最后一位加一；`+` 后面的构建号每次都加一。
 - **改完要通过** `dart format`、`flutter analyze` 和 `flutter test`，命令见 README。
+- **推送到 `main` 就等于发布**：检查和测试通过后，GitHub 会自动打包并替换固定的下载位置，手机上就能更新到。
+- **打包时带进新的安卓或 Windows 系统库**，要把许可原文补进 `assets/native_licenses.txt`；Dart 包的许可 Flutter 会自动收集。
 - **提交和推送前先问用户**。API 密钥、GitHub 令牌和签名文件不能进仓库、日志或导出文件。
 - 实现方式或踩过的坑有变化时，同时更新对应的文档。
 

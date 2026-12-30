@@ -225,6 +225,16 @@ class Strings {
   final String aboutCiyue;
   final String licenses;
   final String version;
+  final String updateCheck;
+  final String updateChecking;
+  final String updateCurrent;
+  final String updateCheckFailed;
+  final String updateNonePublished;
+  final String updateFailed;
+  final String Function(String version) updateNew;
+  final String Function(String version, String size) updateInstall;
+  final String Function(String version) updateOpenPage;
+  final String Function(int percent) updateDownloading;
   final String missingFontsTitle;
   final String Function(String font) missingFont;
   final String linuxNoWebView;
@@ -539,6 +549,16 @@ class Strings {
     required this.aboutCiyue,
     required this.licenses,
     required this.version,
+    required this.updateCheck,
+    required this.updateChecking,
+    required this.updateCurrent,
+    required this.updateCheckFailed,
+    required this.updateNonePublished,
+    required this.updateFailed,
+    required this.updateNew,
+    required this.updateInstall,
+    required this.updateOpenPage,
+    required this.updateDownloading,
     required this.missingFontsTitle,
     required this.missingFont,
     required this.linuxNoWebView,
@@ -853,12 +873,22 @@ class Strings {
     presetNotSelected: "未勾选",
     dictionaryCount: (n) => "$n 个词典",
     deletePresetQuestion: (name) => "删除预设“$name”？",
-    about: "关于",
+    about: "更新与关于",
     aboutTagline: "把好几本词典放在一起查",
     aboutInspiration: "灵感来自 Dictionariez",
     aboutCiyue: "MDX 解析使用词悦作者的 dict_reader（MIT）",
     licenses: "开源许可",
     version: "版本",
+    updateCheck: "检查更新",
+    updateChecking: "正在检查…",
+    updateCurrent: "已是最新",
+    updateCheckFailed: "连接失败",
+    updateNonePublished: "暂无发布",
+    updateFailed: "更新失败",
+    updateNew: (version) => "有新版本 $version",
+    updateInstall: (version, size) => "更新到 $version（$size MB）",
+    updateOpenPage: (version) => "下载 $version",
+    updateDownloading: (percent) => "正在下载 $percent%",
     missingFontsTitle: "缺少字体",
     missingFont: (font) => switch (font) {
       latinFont => "$font（英文），暂用 Segoe UI",
@@ -1186,12 +1216,22 @@ class Strings {
     presetNotSelected: "Not selected",
     dictionaryCount: (n) => n == 1 ? "1 dictionary" : "$n dictionaries",
     deletePresetQuestion: (name) => "Delete the preset “$name”?",
-    about: "About",
+    about: "Updates & about",
     aboutTagline: "Many dictionaries, one lookup",
     aboutInspiration: "Inspired by Dictionariez",
     aboutCiyue: "MDX support via dict_reader by the author of Ciyue (MIT)",
     licenses: "Open source licenses",
     version: "Version",
+    updateCheck: "Check for updates",
+    updateChecking: "Checking…",
+    updateCurrent: "Up to date",
+    updateCheckFailed: "Connection failed",
+    updateNonePublished: "Nothing published yet",
+    updateFailed: "Update failed",
+    updateNew: (version) => "$version available",
+    updateInstall: (version, size) => "Update to $version ($size MB)",
+    updateOpenPage: (version) => "Download $version",
+    updateDownloading: (percent) => "Downloading $percent%",
     missingFontsTitle: "Missing fonts",
     missingFont: (font) => switch (font) {
       latinFont => "$font (Latin letters), using Segoe UI",

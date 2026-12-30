@@ -8,6 +8,7 @@ import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/language_detector.dart";
 import "package:dictbund/data/lemma_lexicon.dart";
 import "package:dictbund/data/library_store.dart";
+import "package:dictbund/data/native_licenses.dart";
 import "package:dictbund/data/sync_record.dart";
 import "package:dictbund/data/word_analyzer.dart";
 import "package:dictbund/data/settings.dart";
@@ -60,6 +61,8 @@ Future<void> main(List<String> args) async {
       "Simplemma",
     ], await rootBundle.loadString("assets/lemmas/NOTICE.txt"));
     yield LicenseEntryWithLineBreaks(["wordfreq"], detector.notice);
+    final native = await rootBundle.loadString("assets/native_licenses.txt");
+    yield* Stream.fromIterable(parseNativeLicenses(native));
   });
   final libraryStore = FileLibraryStore.inDirectory(directory);
   final settingsStore = FileSettingsStore.inDirectory(directory);

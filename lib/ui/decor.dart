@@ -343,3 +343,55 @@ class EmptyState extends StatelessWidget {
     );
   }
 }
+
+/// A book with a bookmark, drawn like the outlined Material icons around it.
+class BookmarkedBookIcon extends StatelessWidget {
+  const BookmarkedBookIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    return CustomPaint(
+      size: Size.square(theme.size ?? 24),
+      painter: _BookmarkedBookPainter(theme.color ?? const Color(0xFF000000)),
+    );
+  }
+}
+
+class _BookmarkedBookPainter extends CustomPainter {
+  final Color color;
+  const _BookmarkedBookPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const corner = Radius.circular(2);
+    // On a grid of 24 by 24, as Material icons are.
+    final path = Path()
+      ..moveTo(19, 17)
+      ..lineTo(6.5, 17)
+      ..arcToPoint(const Offset(6.5, 21), radius: corner, clockwise: false)
+      ..lineTo(19, 21)
+      ..lineTo(19, 3)
+      ..lineTo(6.5, 3)
+      ..arcToPoint(const Offset(4.5, 5), radius: corner, clockwise: false)
+      ..lineTo(4.5, 19)
+      ..moveTo(11, 3)
+      ..lineTo(11, 10)
+      ..lineTo(13, 8.4)
+      ..lineTo(15, 10)
+      ..lineTo(15, 3);
+    canvas.scale(size.width / 24, size.height / 24);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.9
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BookmarkedBookPainter old) => old.color != color;
+}

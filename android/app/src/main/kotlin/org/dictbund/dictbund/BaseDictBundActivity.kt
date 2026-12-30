@@ -17,9 +17,11 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
 import android.webkit.WebView
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -146,6 +148,10 @@ abstract class BaseDictBundActivity : FlutterActivity() {
                         ),
                     )
 
+                    "installPackage" -> result.success(
+                        installPackage(File(call.arguments as String)),
+                    )
+
                     "hasStoragePermission" -> {
                         result.success(hasAllFilesAccess())
                     }
@@ -201,6 +207,16 @@ abstract class BaseDictBundActivity : FlutterActivity() {
     } catch (_: ActivityNotFoundException) {
         false
     }
+
+    /** Hands [apk] to the system installer, which asks the user. */
+    private fun installPackage(apk: File): Boolean = openSettings(
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(
+                FileProvider.getUriForFile(this, "$packageName.updates", apk),
+                "application/vnd.android.package-archive",
+            )
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+    )
 
     private fun hasAllFilesAccess(): Boolean {
         return when {

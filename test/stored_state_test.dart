@@ -4,7 +4,7 @@ import "package:dictbund/data/history.dart";
 import "package:dictbund/data/history_store.dart";
 import "package:dictbund/data/library.dart";
 import "package:dictbund/state/providers.dart";
-import "package:dictbund/ui/settings_page.dart";
+import "package:dictbund/app_version.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:flutter_test/flutter_test.dart";
 
