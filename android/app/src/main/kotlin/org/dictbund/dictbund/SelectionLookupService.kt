@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -30,7 +31,7 @@ import java.nio.charset.Charset
  * it up in the half-screen popup.
  *
  * The selected text stays in memory until the button goes away. It is never
- * stored or logged; the log only says which app reported how many characters.
+ * stored or logged; the log only says where and how many characters.
  */
 class SelectionLookupService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -38,6 +39,16 @@ class SelectionLookupService : AccessibilityService() {
     private var scanner: Handler? = null
     private var button: LookupButton? = null
     private var anchor: View? = null
+    private val log by lazy { SelectionLog(applicationContext) }
+
+    /** What asked for the next scan, and how often. For the log. */
+    private val causes = linkedMapOf<String, Int>()
+
+    /** Where the last scan found a selection. Only for the scan thread. */
+    private var place = ""
+
+    /** When the button last went away. */
+    private var hiddenAt = 0L
 
     /** What the button is showing for. */
     private var offered: Offer? = null
@@ -67,7 +78,7 @@ class SelectionLookupService : AccessibilityService() {
     /** Where [offered] is selected, if an event told: the node and its cursor. */
     private var selected: Pair<AccessibilityNodeInfo, Int>? = null
 
-    private val timeout = Runnable { dismiss() }
+    private val timeout = Runnable { dismiss("time is up") }
     private val scan = Runnable { scanActiveWindow() }
 
     override fun onCreate() {
@@ -110,7 +121,7 @@ class SelectionLookupService : AccessibilityService() {
             it.start()
             scanner = Handler(it.looper)
         }
-        Log.i(TAG, "connected")
+        log.add("connected")
     }
 
     /**
@@ -161,15 +172,24 @@ class SelectionLookupService : AccessibilityService() {
 
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
                 if (offered != null && app != offered?.app && !isStillInFront()) {
-                    dismiss()
+                    dismiss("$app opened a window")
                 }
 
             // The selection menu has just opened. Some apps, browsers above
             // all, do not say in an event what was selected.
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
-            -> scheduleScan()
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ->
+                scheduleScan("long press in $app")
+
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
+                scheduleScan("windows${changesIn(event)}")
         }
+    }
+
+    /** Which window changed how, and whether it is the button's own. */
+    private fun changesIn(event: AccessibilityEvent): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return ""
+        val changes = Integer.toHexString(event.windowChanges)
+        return " 0x$changes #${event.windowId}"
     }
 
     private fun onSelectionEvent(event: AccessibilityEvent, app: String) {
@@ -178,7 +198,10 @@ class SelectionLookupService : AccessibilityService() {
         val end = maxOf(event.fromIndex, event.toIndex)
         if (start >= 0 && start == end) {
             // Only a cursor: nothing is selected any more.
-            if (app == offered?.app) dismiss()
+            if (app == offered?.app) dismiss("only a cursor")
+            if (dismissed != null) {
+                log.add("$app: cursor in ${event.className}, forgets the last offer")
+            }
             dismissed = null
             return
         }
@@ -190,10 +213,11 @@ class SelectionLookupService : AccessibilityService() {
             ?: source?.let(::selectionOf)
         speakingApp = if (text != null) app else ""
         if (text == null) {
-            Log.i(TAG, "$app: selection event without text")
+            log.add("$app: selection event without text, ${describe(source)}")
             dismissed = null
-            scheduleScan()
+            scheduleScan("event without text")
         } else {
+            log.add("$app: selection event $start-$end, ${describe(source)}")
             offer(text, app, "event", mayGoOn(event, start, end, source))
             if (offered != null && source != null) selected = source to event.toIndex
         }
@@ -218,20 +242,25 @@ class SelectionLookupService : AccessibilityService() {
     private fun isStillInFront(): Boolean =
         rootInActiveWindow?.packageName?.toString() == offered?.app
 
-    private fun scheduleScan() {
+    private fun scheduleScan(cause: String) {
         val handler = scanner ?: return
+        synchronized(causes) { causes[cause] = (causes[cause] ?: 0) + 1 }
         handler.removeCallbacks(scan)
         handler.postDelayed(scan, SCAN_DELAY_MS)
     }
 
     /** Runs on the scan thread: asking other apps for nodes can be slow. */
     private fun scanActiveWindow() {
+        val why = synchronized(causes) {
+            causes.entries.joinToString { "${it.key} x${it.value}" }.also { causes.clear() }
+        }
+        place = ""
         forgetOldNodes()
         val root = rootInActiveWindow ?: return
         val app = root.packageName?.toString().orEmpty()
         if (app == packageName) return
         val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val text = focus?.let(::selectionOf)
+        val text = focus?.let(::selectionOf)?.also { place = "focus, ${describe(focus)}" }
             ?: if (app == silentApp) null else findSelection(root)
         val found = when {
             text != null -> Offer(app, text)
@@ -240,11 +269,13 @@ class SelectionLookupService : AccessibilityService() {
             app == speakingApp -> null
             else -> findMenu(app)?.let { Offer(app, null) }
         }
+        val where = place
         main.post {
+            logScan(app, found, where, why)
             when {
                 // Nothing selected now, so the same word may be offered again.
                 found == null -> {
-                    if (offered?.text == null) dismiss()
+                    if (offered?.text == null) dismiss("nothing selected")
                     dismissed = null
                 }
                 found == offered || found == dismissed -> Unit
@@ -252,6 +283,35 @@ class SelectionLookupService : AccessibilityService() {
                 else -> show(found, "menu")
             }
         }
+        // Asked last, so that it does not hold up the button.
+        if (text != null) log.add("$app: selection menu open: ${findMenu(app) != null}")
+    }
+
+    /** Most scans find nothing; those only matter while a button is involved. */
+    private fun logScan(app: String, found: Offer?, where: String, why: String) {
+        val recent = SystemClock.uptimeMillis() - hiddenAt < RECENT_MS
+        if (found == null && offered == null && !recent) return
+        val result = when {
+            found == null -> "nothing"
+            found == offered -> "the same as showing"
+            found == dismissed -> "the same as last time"
+            found.text == null -> "only a menu"
+            else -> "${found.text.length} new characters"
+        }
+        log.add(
+            "$app: scan found $result [$where] because of [$why], " +
+                "button #${button?.windowId}",
+        )
+    }
+
+    /** What kind of control a selection is in, without any of its text. */
+    private fun describe(node: AccessibilityNodeInfo?): String {
+        if (node == null) return "no source"
+        val bounds = Rect().also(node::getBoundsInScreen)
+        return "${node.className} ${node.viewIdResourceName} " +
+            "${node.textSelectionStart}-${node.textSelectionEnd} of ${node.text?.length} " +
+            "visible=${node.isVisibleToUser} focused=${node.isFocused} " +
+            "editable=${node.isEditable} at ${bounds.toShortString()} #${node.windowId}"
     }
 
     /**
@@ -328,7 +388,10 @@ class SelectionLookupService : AccessibilityService() {
             if (SystemClock.uptimeMillis() > deadline) return null
             val node = queue.removeFirst()
             seen++
-            selectionOf(node)?.let { return it }
+            selectionOf(node)?.let {
+                place = "node $seen, ${describe(node)}"
+                return it
+            }
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let(queue::addLast)
             }
@@ -425,18 +488,26 @@ class SelectionLookupService : AccessibilityService() {
 
     private fun offer(raw: String, app: String, via: String, partial: Boolean = false) {
         val text = raw.replace(spaces, " ").trim()
-        if (text.length > MAX_LENGTH || text.none(Char::isLetter) ||
-            isAddress(text) || isSimplifiedChinese(text)
-        ) {
-            Log.i(TAG, "$app: ${text.length} characters by $via, not offered")
-            dismiss()
+        val refusal = when {
+            text.length > MAX_LENGTH -> "too long"
+            text.none(Char::isLetter) -> "no letters"
+            isAddress(text) -> "an address"
+            isSimplifiedChinese(text) -> "simplified Chinese"
+            else -> null
+        }
+        if (refusal != null) {
+            log.add("$app: ${text.length} characters by $via, not offered: $refusal")
+            dismiss("not offered")
             return
         }
         show(Offer(app, text, partial), via)
     }
 
     private fun show(offer: Offer, via: String) {
-        Log.i(TAG, "${offer.app}: ${offer.text?.length ?: "unknown"} characters by $via")
+        val size = offer.text?.let { "${it.length} characters (${lettersIn(it)})" }
+            ?: "unknown characters"
+        val state = if (offered == null) "button shown" else "button kept, new timer"
+        log.add("${offer.app}: $size by $via, $state")
         offered = offer
         selected = null
         dismissed = null
@@ -445,9 +516,21 @@ class SelectionLookupService : AccessibilityService() {
         main.postDelayed(timeout, SHOW_MS)
     }
 
-    private fun dismiss() {
+    /** Tells why text did not count as simplified Chinese. */
+    private fun lettersIn(text: String): String {
+        val letters = text.filter(Char::isLetter)
+        val han = letters.filter { Character.isIdeographic(it.code) }
+        return "${letters.length} letters, ${han.length} Chinese, " +
+            "${han.count { !isInGb2312(it) }} not simplified"
+    }
+
+    private fun dismiss(reason: String) {
         main.removeCallbacks(timeout)
-        offered?.let { dismissed = it }
+        offered?.let {
+            dismissed = it
+            hiddenAt = SystemClock.uptimeMillis()
+            log.add("${it.app}: button hidden: $reason")
+        }
         offered = null
         selected = null
         button?.hide()
@@ -456,7 +539,7 @@ class SelectionLookupService : AccessibilityService() {
     private fun lookUp() {
         val offer = offered
         val place = selected
-        dismiss()
+        dismiss("tapped")
         if (offer == null) return
         scanner?.post {
             if (offer.text == null || offer.partial) {
@@ -483,7 +566,7 @@ class SelectionLookupService : AccessibilityService() {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
         }
         val done = node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, place)
-        Log.i(TAG, "${node.packageName}: unselected: $done")
+        log.add("${node.packageName}: unselected: $done")
     }
 
     private fun openPopup(text: String) {
@@ -499,14 +582,15 @@ class SelectionLookupService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        dismiss()
+        dismiss("configuration changed")
     }
 
-    override fun onInterrupt() = dismiss()
+    override fun onInterrupt() = dismiss("interrupted")
 
     override fun onDestroy() {
         if (running === this) running = null
-        dismiss()
+        dismiss("service stopped")
+        log.add("stopped")
         scanner?.removeCallbacksAndMessages(null)
         scanner = null
         scanThread?.quitSafely()
@@ -525,6 +609,7 @@ class SelectionLookupService : AccessibilityService() {
         private const val CHANNEL = "selection_lookup"
         private const val SHOW_MS = 6000L
         private const val SCAN_DELAY_MS = 250L
+        private const val RECENT_MS = 3000L
         private const val SCAN_LIMIT_MS = 800L
         private const val SCAN_LIMIT_NODES = 800
         private const val PRESS_LIMIT_MS = 3000L

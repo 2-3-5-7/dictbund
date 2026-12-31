@@ -41,6 +41,10 @@ class LookupButton(
     private val book by lazy(::drawBook)
     private var view: View? = null
 
+    /** The system's number for the window that shows the button, for the log. */
+    val windowId: Int?
+        get() = view?.createAccessibilityNodeInfo()?.windowId
+
     private val params = WindowManager.LayoutParams(
         size,
         size,
