@@ -5,9 +5,11 @@
 import "dart:async";
 import "dart:convert";
 import "dart:io";
+import "dart:ui";
 
 import "package:crypto/crypto.dart";
 import "package:dictbund/platform/android_bridge.dart";
+import "package:flutter/services.dart";
 import "package:path/path.dart" as p;
 import "package:path_provider/path_provider.dart";
 
@@ -16,26 +18,25 @@ const _files = "$_releases/download/latest-build";
 const updatePage = "$_releases/tag/latest-build";
 
 typedef VersionChanges = ({String version, String notes});
+typedef UpdatePackage = ({String file, int size, String sha256});
 
 class AppUpdate {
   final String version;
 
   /// What changed, newest version first.
   final List<VersionChanges> changes;
-  final String androidFile;
-  final int androidSize;
-  final String androidSha256;
+
+  /// The one for this system. Without it, only the download page can help.
+  final UpdatePackage? package;
 
   const AppUpdate({
     required this.version,
     this.changes = const [],
-    this.androidFile = "",
-    this.androidSize = 0,
-    this.androidSha256 = "",
+    this.package,
   });
 
   factory AppUpdate.fromJson(Map<String, dynamic> json) {
-    final android = json["android"] as Map<String, dynamic>;
+    final package = json[Platform.operatingSystem] as Map<String, dynamic>?;
     return AppUpdate(
       version: json["version"] as String,
       changes: [
@@ -45,9 +46,13 @@ class AppUpdate {
             notes: change["notes"] as String,
           ),
       ],
-      androidFile: android["file"] as String,
-      androidSize: android["size"] as int,
-      androidSha256: android["sha256"] as String,
+      package: package == null
+          ? null
+          : (
+              file: package["file"] as String,
+              size: package["size"] as int,
+              sha256: package["sha256"] as String,
+            ),
     );
   }
 
@@ -79,19 +84,16 @@ class NoUpdatePublished implements Exception {
 }
 
 abstract interface class UpdateClient {
-  /// Whether [install] fetches the package itself. Elsewhere it only opens
-  /// the download page.
-  bool get downloads;
-
   Future<AppUpdate> latest();
 
+  /// Opens the download page if [update] has no package for this system.
   /// [onProgress] is given the downloaded share, from 0 to 1.
   Future<void> install(AppUpdate update, void Function(double) onProgress);
 }
 
 class GitHubUpdateClient implements UpdateClient {
-  @override
-  bool get downloads => Platform.isAndroid;
+  final String files;
+  const GitHubUpdateClient({this.files = _files});
 
   Future<T> _get<T>(
     String file,
@@ -100,7 +102,7 @@ class GitHubUpdateClient implements UpdateClient {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final request = await client.getUrl(Uri.parse("$_files/$file"));
+      final request = await client.getUrl(Uri.parse("$files/$file"));
       request.headers.set(HttpHeaders.userAgentHeader, "DictBund");
       final reply = await request.close().timeout(const Duration(seconds: 30));
       if (reply.statusCode == HttpStatus.notFound) {
@@ -129,41 +131,98 @@ class GitHubUpdateClient implements UpdateClient {
     AppUpdate update,
     void Function(double) onProgress,
   ) async {
-    if (!downloads) return _openPage();
+    final package = update.package;
+    if (package == null) return _openPage();
+    if (Platform.isWindows) {
+      final app = File(Platform.resolvedExecutable).parent;
+      final String program;
+      try {
+        program = await unpackForWindows(app, package, onProgress);
+      } on PathAccessException {
+        // Installed where only an administrator may write.
+        return _openPage();
+      }
+      // The new version waits for this one to end, takes its place and opens.
+      await Process.start(
+        program,
+        ["--replace", "$pid"],
+        workingDirectory: app.path,
+        mode: ProcessStartMode.detached,
+      );
+      await ServicesBinding.instance.exitApplication(AppExitType.required);
+      return;
+    }
     final folder = Directory(
       p.join((await getTemporaryDirectory()).path, "updates"),
     );
     // The name carries the checksum, so a finished download is found again
     // after the system asked for the permission to install.
-    final apk = File(p.join(folder.path, "${update.androidSha256}.apk"));
+    final apk = File(p.join(folder.path, "${package.sha256}.apk"));
     if (!await apk.exists()) {
       if (await folder.exists()) await folder.delete(recursive: true);
       await folder.create(recursive: true);
       final part = File("${apk.path}.part");
-      await _get(update.androidFile, (reply) async {
-        final sink = part.openWrite();
-        var done = 0;
-        try {
-          await for (final chunk in reply.timeout(
-            const Duration(seconds: 30),
-          )) {
-            sink.add(chunk);
-            done += chunk.length;
-            onProgress(done / update.androidSize);
-          }
-        } finally {
-          await sink.close();
-        }
-      });
-      final sum = await sha256.bind(part.openRead()).first;
-      if (sum.toString() != update.androidSha256) {
-        throw const FormatException("The downloaded package is damaged");
-      }
+      await _download(package, part, onProgress);
       await part.rename(apk.path);
     }
     if (!await AndroidBridge.instance.installPackage(apk.path)) {
       throw const FileSystemException("The installer did not open");
     }
+  }
+
+  Future<void> _download(
+    UpdatePackage package,
+    File target,
+    void Function(double) onProgress,
+  ) async {
+    await _get(package.file, (reply) async {
+      final sink = target.openWrite();
+      var done = 0;
+      try {
+        await for (final chunk in reply.timeout(const Duration(seconds: 30))) {
+          sink.add(chunk);
+          done += chunk.length;
+          onProgress(done / package.size);
+        }
+      } finally {
+        await sink.close();
+      }
+    });
+    final sum = await sha256.bind(target.openRead()).first;
+    if (sum.toString() != package.sha256) {
+      throw const FormatException("The downloaded package is damaged");
+    }
+  }
+
+  /// Unpacks the new version inside [app], the folder of the running one, so
+  /// that its files only have to be moved. Returns the path of its program.
+  Future<String> unpackForWindows(
+    Directory app,
+    UpdatePackage package,
+    void Function(double) onProgress,
+  ) async {
+    final folder = Directory(p.join(app.path, ".update"));
+    if (await folder.exists()) await folder.delete(recursive: true);
+    await folder.create();
+    final zip = File(p.join(folder.path, "update.zip"));
+    await _download(package, zip, onProgress);
+    // Part of Windows since 2018. It is run in the folder because it cannot
+    // be trusted with other letters than ASCII in a path.
+    final tar = p.join(
+      Platform.environment["SystemRoot"] ?? r"C:\Windows",
+      "System32",
+      "tar.exe",
+    );
+    final result = await Process.run(tar, [
+      "-xf",
+      "update.zip",
+    ], workingDirectory: folder.path);
+    final program = File(p.join(folder.path, "DictBund", "dictbund.exe"));
+    if (result.exitCode != 0 || !await program.exists()) {
+      throw FormatException("The package was not unpacked: ${result.stderr}");
+    }
+    await zip.delete();
+    return program.path;
   }
 
   Future<void> _openPage() async {

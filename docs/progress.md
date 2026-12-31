@@ -1,6 +1,6 @@
 # 进度
 
-最后更新：2026-12-29（北京时间）
+最后更新：2026-12-30（北京时间）
 
 这里记做到哪一步、各功能怎么实现。改代码的原则和常见的坑见 [AGENTS.md](../AGENTS.md)。
 
@@ -35,7 +35,7 @@
 - **Android**：系统选中文本菜单（`PROCESS_TEXT`）半屏浮窗查词；顶部词典切换标签收紧间距；历史页选词回填不误弹软键盘。
 - **备份与 GitHub 同步**：本地 JSON 导出/导入；GitHub 私有仓库手动推送/拉取与历史版本回滚，复用 Keep-Alive 连接加速单文件推送，内容无变更自动跳过，提交信息自动附带设备标识（`[PC · 主机名]` / `[Android · 设备名]`）。
 - **同步状态**：每台设备在 `sync_record.json` 里记下上次同步的版本（提交号和当时的词库），打开「备份与同步」时和 GitHub 最新版本比较，显示已是最新 / 本机有改动 / GitHub 有新版本 / 两边都有改动，并突出该点的按钮。会覆盖另一边的改动时先列出差别、选一边保留，不做合并；被覆盖的本机词典和预设自动备份最近 3 份。改动说明由 `lib/data/library_diff.dart` 逐项比对得出，也写进推送的提交信息。只比较词典、CSS 和预设，不看查词历史与 AI 缓存。
-- **应用内更新**：`build.yml` 的 `publish` 把 `main` 的正式签名包和 `update.json`（版本、更新内容、大小、SHA-256，由 `tool/update_manifest.py` 生成）放到固定的 release `latest-build`，不用登录也不占 GitHub API 次数。应用打开设置页时读它，最多每小时一次；安卓下载后核对 SHA-256，再经 `UpdateFileProvider` 交给系统安装器。不是正式签名的包不会发布。
+- **应用内更新**：`build.yml` 的 `publish` 把 `main` 的正式签名包和 `update.json`（版本、更新内容、大小、SHA-256，由 `tool/update_manifest.py` 生成）放到固定的 release `latest-build`，不用登录也不占 GitHub API 次数。应用打开设置页时读它，最多每小时一次；安卓下载后核对 SHA-256，再经 `UpdateFileProvider` 交给系统安装器。Windows 把压缩包核对后解到程序文件夹里的 `.update`，再用 `--replace <进程号>` 启动其中的新程序（`windows/runner/replace_command.cpp`）：等旧程序退出，把新文件移过去，重新打开，最后删掉 `.update`；只替换压缩包里有的文件和文件夹（`data` 整个换掉），中途失败会移回旧文件并提示。程序文件夹没有写权限时改为打开下载页。不是正式签名的包不会发布。
 - **打包与签名**：GitHub Actions 自动打出 ARM64 正式签名 Android APK 与 Windows Release 包；新增本机脚本 `tool/build_android.ps1` 支持 1 分钟左右本地签包并 ADB 覆盖安装。
 
 ### 2026-12-28 代码检查与整理

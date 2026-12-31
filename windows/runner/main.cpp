@@ -7,6 +7,7 @@
 
 #include "flutter_window.h"
 #include "hotkey_manager.h"
+#include "replace_command.h"
 #include "utils.h"
 
 namespace {
@@ -57,6 +58,8 @@ bool ForwardToExistingInstance(const std::string& lookup_text) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  if (RunReplaceCommand()) return EXIT_SUCCESS;
+
   std::vector<std::string> command_line_arguments = GetCommandLineArguments();
 
   HANDLE mutex = CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);

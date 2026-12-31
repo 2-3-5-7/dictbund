@@ -123,9 +123,6 @@ class FakeUpdates implements UpdateClient {
   FakeUpdates([this.update = const AppUpdate(version: appVersion)]);
 
   @override
-  bool get downloads => true;
-
-  @override
   Future<AppUpdate> latest() async {
     checks++;
     return update ?? (throw const SocketException("offline"));
@@ -615,7 +612,7 @@ void main() {
           (version: "99.0.0", notes: "· 新功能"),
           (version: "0.1.0", notes: "· 旧功能"),
         ],
-        androidSize: 30 * 1024 * 1024,
+        package: (file: "", size: 30 * 1024 * 1024, sha256: ""),
       ),
     );
     await tester.pumpWidget(app(MemoryLibraryStore(), updates: updates));

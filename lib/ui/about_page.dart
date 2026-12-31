@@ -98,13 +98,13 @@ class _UpdateButton extends ConsumerWidget {
     const key = ValueKey("updateButton");
     final notifier = ref.read(updateProvider.notifier);
     if (status.update case final update?) {
-      final size = (update.androidSize / (1024 * 1024)).toStringAsFixed(1);
+      final bytes = update.package?.size;
       final label = switch (status.step) {
         UpdateStep.downloading => s.updateDownloading(status.progress),
         UpdateStep.downloadFailed => s.updateFailed,
-        _ when ref.read(updateClientProvider).downloads => s.updateInstall(
+        _ when bytes != null => s.updateInstall(
           update.version,
-          size,
+          (bytes / (1024 * 1024)).toStringAsFixed(1),
         ),
         _ => s.updateOpenPage(update.version),
       };

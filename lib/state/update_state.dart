@@ -6,7 +6,7 @@ import "package:dictbund/data/app_log.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
 final updateClientProvider = Provider<UpdateClient>(
-  (ref) => GitHubUpdateClient(),
+  (ref) => const GitHubUpdateClient(),
 );
 
 enum UpdateStep {
@@ -72,12 +72,11 @@ class UpdateNotifier extends Notifier<UpdateStatus> {
   Future<void> install() async {
     final update = state.update;
     if (update == null || state.step == UpdateStep.downloading) return;
-    final client = ref.read(updateClientProvider);
-    if (client.downloads) {
+    if (update.package != null) {
       state = UpdateStatus(UpdateStep.downloading, update: update);
     }
     try {
-      await client.install(update, (share) {
+      await ref.read(updateClientProvider).install(update, (share) {
         final percent = (share * 100).floor().clamp(0, 100);
         if (percent == state.progress) return;
         state = UpdateStatus(
