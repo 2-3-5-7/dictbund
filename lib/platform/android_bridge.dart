@@ -7,6 +7,12 @@ import "package:dictbund/platform/desktop_hotkeys.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 
+/// An installed app, and whether the book button appears in it.
+typedef SelectionApp = ({String package, String name, bool on});
+
+/// Whether copied text is looked up, and whether adb has allowed that.
+typedef CopyLookup = ({bool allowed, bool on});
+
 class AndroidBridge {
   AndroidBridge._();
   static final instance = AndroidBridge._();
@@ -18,6 +24,8 @@ class AndroidBridge {
   /// Optional test hooks.
   VoidCallback? onClosePopupForTest;
   ValueChanged<String>? onOpenFullAppForTest;
+  List<SelectionApp>? selectionAppsForTest;
+  CopyLookup? copyLookupForTest;
 
   bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
@@ -100,6 +108,72 @@ class AndroidBridge {
       return false;
     } on PlatformException {
       return false;
+    }
+  }
+
+  /// The installed apps that can be opened, in no particular order.
+  Future<List<SelectionApp>> selectionApps() async {
+    if (selectionAppsForTest case final apps?) return [...apps];
+    if (!_isAndroid) return [];
+    try {
+      final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        "selectionApps",
+      );
+      return [
+        for (final app in raw ?? const <Map<Object?, Object?>>[])
+          (
+            package: app["package"]! as String,
+            name: app["name"]! as String,
+            on: app["on"]! as bool,
+          ),
+      ];
+    } on MissingPluginException {
+      return [];
+    } on PlatformException {
+      return [];
+    }
+  }
+
+  Future<void> setSelectionApp(String package, bool on) async {
+    if (selectionAppsForTest case final apps?) {
+      selectionAppsForTest = [
+        for (final a in apps)
+          a.package == package ? (package: package, name: a.name, on: on) : a,
+      ];
+      return;
+    }
+    if (!_isAndroid) return;
+    await _channel.invokeMethod<void>("setSelectionApp", {
+      "package": package,
+      "on": on,
+    });
+  }
+
+  Future<CopyLookup> copyLookup() async {
+    if (copyLookupForTest case final state?) return state;
+    if (!_isAndroid) return (allowed: false, on: false);
+    final raw = await _channel.invokeMapMethod<String, bool>("copyLookup");
+    return (allowed: raw?["allowed"] ?? false, on: raw?["on"] ?? false);
+  }
+
+  Future<void> setCopyLookup(bool on) async {
+    if (copyLookupForTest case final state?) {
+      copyLookupForTest = (allowed: state.allowed, on: on);
+      return;
+    }
+    if (!_isAndroid) return;
+    await _channel.invokeMethod<void>("setCopyLookup", on);
+  }
+
+  /// An installed app's icon as a PNG.
+  Future<Uint8List?> appIcon(String package) async {
+    if (!_isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<Uint8List>("appIcon", package);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 

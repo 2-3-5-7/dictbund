@@ -28,41 +28,30 @@ import java.nio.charset.Charset
 
 /**
  * Notices text being selected in other apps and offers [LookupButton] to look
- * it up in the half-screen popup.
+ * it up in the half-screen popup. Can also look up text as it is copied.
  *
  * The selected text stays in memory until the button goes away. It is never
  * stored or logged; the log only says where and how many characters.
  */
 class SelectionLookupService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
-    private var scanThread: HandlerThread? = null
-    private var scanner: Handler? = null
+    private var workThread: HandlerThread? = null
+    private var worker: Handler? = null
     private var button: LookupButton? = null
     private var anchor: View? = null
+    private var copies: CopyWatcher? = null
     private val log by lazy { SelectionLog(applicationContext) }
-
-    /** What asked for the next scan, and how often. For the log. */
-    private val causes = linkedMapOf<String, Int>()
-
-    /** Where the last scan found a selection. Only for the scan thread. */
-    private var place = ""
-
-    /** When the button last went away. */
-    private var hiddenAt = 0L
 
     /** What the button is showing for. */
     private var offered: Offer? = null
 
-    /** An offer whose button already went away; a scan may find it again. */
-    private var dismissed: Offer? = null
+    /** The last app whose selection was left alone because it is not chosen. */
+    private var ignoredApp = ""
 
-    /** The browser that last said "something is selected" but not what. */
+    /** The app that may be about to show its selection menu, and until when. */
     @Volatile
-    private var silentApp = ""
-
-    /** The app that last said what is selected; its menu tells nothing new. */
-    @Volatile
-    private var speakingApp = ""
+    private var waitingApp = ""
+    private var waitUntil = 0L
 
     /**
      * A selection to look up. Without [text], the app does not tell what is
@@ -79,7 +68,7 @@ class SelectionLookupService : AccessibilityService() {
     private var selected: Pair<AccessibilityNodeInfo, Int>? = null
 
     private val timeout = Runnable { dismiss("time is up") }
-    private val scan = Runnable { scanActiveWindow() }
+    private val lookForMenu = Runnable { checkMenu() }
 
     override fun onCreate() {
         super.onCreate()
@@ -117,11 +106,44 @@ class SelectionLookupService : AccessibilityService() {
         running = this
         button = LookupButton(this, onTap = ::lookUp)
         showAnchor()
-        scanThread = HandlerThread("dictbund-selection").also {
+        workThread = HandlerThread("dictbund-selection").also {
             it.start()
-            scanner = Handler(it.looper)
+            worker = Handler(it.looper)
         }
         log.add("connected")
+        copies = CopyWatcher(this, ::onCopy)
+        watchCopies()
+    }
+
+    /** For a log that was refused while DictBund was in the background. */
+    fun askForLog() {
+        copies?.askAgain()
+    }
+
+    /** Follows the switch on the settings page. */
+    fun watchCopies() {
+        val on = SelectionLookupApps.isCopyOn(this) && CopyWatcher.isAllowed(this)
+        if (on) copies?.start() else copies?.stop()
+    }
+
+    private fun onCopy() {
+        val app = rootInActiveWindow?.packageName?.toString()
+        if (app == null || !SelectionLookupApps.has(this, app)) {
+            log.add("$app: copied, but not among the chosen apps")
+            return
+        }
+        copies?.read { raw ->
+            val text = raw?.let(::tidy)
+            val refusal = if (text == null) "nothing new to read" else refusalOf(text)
+            if (text == null || refusal != null) {
+                log.add("$app: copied, not looked up: $refusal")
+                return@read
+            }
+            log.add("$app: ${text.length} characters copied")
+            dismiss("copied")
+            stopWaiting()
+            openResult(text)
+        }
     }
 
     /**
@@ -174,54 +196,57 @@ class SelectionLookupService : AccessibilityService() {
                 if (offered != null && app != offered?.app && !isStillInFront()) {
                     dismiss("$app opened a window")
                 }
-
-            // The selection menu has just opened. Some apps, browsers above
-            // all, do not say in an event what was selected.
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ->
-                scheduleScan("long press in $app")
-
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
-                scheduleScan("windows${changesIn(event)}")
         }
     }
 
-    /** Which window changed how, and whether it is the button's own. */
-    private fun changesIn(event: AccessibilityEvent): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return ""
-        val changes = Integer.toHexString(event.windowChanges)
-        return " 0x$changes #${event.windowId}"
-    }
-
+    /**
+     * Every offer starts here. Only this event tells that something has just
+     * been selected: apps can keep an old selection for as long as they run.
+     */
     private fun onSelectionEvent(event: AccessibilityEvent, app: String) {
         if (event.isPassword) return
+        if (!SelectionLookupApps.has(this, app)) {
+            // Told once per app, or scrolling would fill the log.
+            if (app != ignoredApp) log.add("$app: not among the chosen apps")
+            ignoredApp = app
+            return
+        }
+        ignoredApp = ""
+        stopWaiting()
         val start = minOf(event.fromIndex, event.toIndex)
         val end = maxOf(event.fromIndex, event.toIndex)
         if (start >= 0 && start == end) {
             // Only a cursor: nothing is selected any more.
             if (app == offered?.app) dismiss("only a cursor")
-            if (dismissed != null) {
-                log.add("$app: cursor in ${event.className}, forgets the last offer")
-            }
-            dismissed = null
             return
         }
         val source = event.source
-        // Since version 159, Chrome reports the whole page as the source and
-        // tells what is selected only through an interface of Android 16.
-        silentApp = if (start < 0 && source?.className?.toString() == WEB_PAGE) app else ""
+        if (source != null && isTouchedLink(source)) {
+            log.add("$app: a touched link, not offered, ${describe(source)}")
+            return
+        }
         val text = cut(event.text.firstOrNull(), start, end, source)
             ?: source?.let(::selectionOf)
-        speakingApp = if (text != null) app else ""
         if (text == null) {
             log.add("$app: selection event without text, ${describe(source)}")
-            dismissed = null
-            scheduleScan("event without text")
+            // What the button had, if any, is no longer what is selected.
+            if (offered?.text != null) dismiss("selection changed")
+            waitForMenu(app)
         } else {
             log.add("$app: selection event $start-$end, ${describe(source)}")
             offer(text, app, "event", mayGoOn(event, start, end, source))
             if (offered != null && source != null) selected = source to event.toIndex
         }
     }
+
+    /**
+     * Android marks a link in plain text as selected while a finger is on it,
+     * even to scroll. Text that cannot be selected has no other selections.
+     */
+    private fun isTouchedLink(source: AccessibilityNodeInfo): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            source.className?.toString() == PLAIN_TEXT &&
+            !source.isEditable && !source.isTextSelectable
 
     /**
      * Firefox reports only the paragraph, link or bold words in which the
@@ -242,66 +267,48 @@ class SelectionLookupService : AccessibilityService() {
     private fun isStillInFront(): Boolean =
         rootInActiveWindow?.packageName?.toString() == offered?.app
 
-    private fun scheduleScan(cause: String) {
-        val handler = scanner ?: return
-        synchronized(causes) { causes[cause] = (causes[cause] ?: 0) + 1 }
-        handler.removeCallbacks(scan)
-        handler.postDelayed(scan, SCAN_DELAY_MS)
+    /**
+     * Since version 159, Chrome tells what is selected only through an
+     * interface of Android 16, and so do apps that show web pages with it.
+     * Their menu has the text, and shows up once the finger is lifted.
+     */
+    private fun waitForMenu(app: String) {
+        waitingApp = app
+        waitUntil = SystemClock.uptimeMillis() + MENU_WAIT_MS
+        worker?.postDelayed(lookForMenu, MENU_STEP_MS)
     }
 
-    /** Runs on the scan thread: asking other apps for nodes can be slow. */
-    private fun scanActiveWindow() {
-        val why = synchronized(causes) {
-            causes.entries.joinToString { "${it.key} x${it.value}" }.also { causes.clear() }
-        }
-        place = ""
+    private fun stopWaiting() {
+        waitUntil = 0L
+        worker?.removeCallbacks(lookForMenu)
+    }
+
+    /** Runs on the work thread: asking other apps for nodes can be slow. */
+    private fun checkMenu() {
+        val app = waitingApp
         forgetOldNodes()
-        val root = rootInActiveWindow ?: return
-        val app = root.packageName?.toString().orEmpty()
-        if (app == packageName) return
-        val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val text = focus?.let(::selectionOf)?.also { place = "focus, ${describe(focus)}" }
-            ?: if (app == silentApp) null else findSelection(root)
-        val found = when {
-            text != null -> Offer(app, text)
-            // An address bar has a menu of its own.
-            focus?.isEditable == true -> null
-            app == speakingApp -> null
-            else -> findMenu(app)?.let { Offer(app, null) }
-        }
-        val where = place
+        val root = rootInActiveWindow
+        // The menu of a text field may only offer to paste.
+        val open = root?.packageName?.toString() == app &&
+            root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable != true &&
+            findMenu(app) != null
         main.post {
-            logScan(app, found, where, why)
-            when {
-                // Nothing selected now, so the same word may be offered again.
-                found == null -> {
-                    if (offered?.text == null) dismiss("nothing selected")
-                    dismissed = null
-                }
-                found == offered || found == dismissed -> Unit
-                found.text != null -> offer(found.text, app, "scan")
-                else -> show(found, "menu")
+            if (waitUntil == 0L || waitingApp != app) return@post
+            if (open) {
+                stopWaiting()
+                show(Offer(app, null), "menu")
+                return@post
+            }
+            // It hides while the selection is dragged, and goes away with it.
+            if (offered != null) dismiss("menu closed")
+            if (SystemClock.uptimeMillis() < waitUntil) {
+                worker?.removeCallbacks(lookForMenu)
+                worker?.postDelayed(lookForMenu, MENU_STEP_MS)
+            } else {
+                stopWaiting()
+                log.add("$app: no selection menu")
             }
         }
-        // Asked last, so that it does not hold up the button.
-        if (text != null) log.add("$app: selection menu open: ${findMenu(app) != null}")
-    }
-
-    /** Most scans find nothing; those only matter while a button is involved. */
-    private fun logScan(app: String, found: Offer?, where: String, why: String) {
-        val recent = SystemClock.uptimeMillis() - hiddenAt < RECENT_MS
-        if (found == null && offered == null && !recent) return
-        val result = when {
-            found == null -> "nothing"
-            found == offered -> "the same as showing"
-            found == dismissed -> "the same as last time"
-            found.text == null -> "only a menu"
-            else -> "${found.text.length} new characters"
-        }
-        log.add(
-            "$app: scan found $result [$where] because of [$why], " +
-                "button #${button?.windowId}",
-        )
     }
 
     /** What kind of control a selection is in, without any of its text. */
@@ -324,13 +331,14 @@ class SelectionLookupService : AccessibilityService() {
 
     /**
      * The menu that [app] shows beside a selection. Looked up by id, because
-     * an app can be in another language than the system.
+     * an app can be in another language than the system. Xiaomi wraps its menu
+     * in layouts that the system leaves out here, so its entries count as well.
      */
     private fun findMenu(app: String): AccessibilityWindowInfo? =
         windows.firstOrNull { window ->
             val root = window.takeIf { !it.isActive }?.root
             root?.packageName?.toString() == app &&
-                find(root) { it.viewIdResourceName == MENU_ID } != null
+                find(root) { it.viewIdResourceName in MENU_IDS } != null
         }
 
     private fun AccessibilityNodeInfo.says(label: String): Boolean =
@@ -349,7 +357,7 @@ class SelectionLookupService : AccessibilityService() {
 
     /**
      * Presses DictBund in the selection menu, which hands the text over as if
-     * the user had done it. Runs on the scan thread.
+     * the user had done it. Runs on the work thread.
      */
     private fun pressInMenu(offer: Offer) {
         val deadline = SystemClock.uptimeMillis() + PRESS_LIMIT_MS
@@ -369,7 +377,7 @@ class SelectionLookupService : AccessibilityService() {
         }
         Log.w(TAG, "DictBund not found in the menu, opened: $opened")
         main.post {
-            if (offer.text != null) openPopup(offer.text)
+            if (offer.text != null) openResult(offer.text)
             else Toast.makeText(this, R.string.lookup_failed, Toast.LENGTH_SHORT).show()
         }
     }
@@ -379,25 +387,6 @@ class SelectionLookupService : AccessibilityService() {
         generateSequence(node) { it.parent }
             .firstOrNull { it.isClickable }
             ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-
-    private fun findSelection(root: AccessibilityNodeInfo): String? {
-        val deadline = SystemClock.uptimeMillis() + SCAN_LIMIT_MS
-        val queue = ArrayDeque(listOf(root))
-        var seen = 0
-        while (queue.isNotEmpty() && seen < SCAN_LIMIT_NODES) {
-            if (SystemClock.uptimeMillis() > deadline) return null
-            val node = queue.removeFirst()
-            seen++
-            selectionOf(node)?.let {
-                place = "node $seen, ${describe(node)}"
-                return it
-            }
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let(queue::addLast)
-            }
-        }
-        return null
-    }
 
     private fun selectionOf(node: AccessibilityNodeInfo): String? {
         if (node.isPassword) return null
@@ -486,15 +475,20 @@ class SelectionLookupService : AccessibilityService() {
         return bytes.size == 2 && bytes[0] in 0xB0..0xF7 && bytes[1] >= 0xA1
     }
 
+    private fun tidy(raw: String): String = raw.replace(spaces, " ").trim()
+
+    /** Why [text] is not worth looking up, or null if it is. */
+    private fun refusalOf(text: String): String? = when {
+        text.length > MAX_LENGTH -> "too long"
+        text.none(Char::isLetter) -> "no letters"
+        isAddress(text) -> "an address"
+        isSimplifiedChinese(text) -> "simplified Chinese"
+        else -> null
+    }
+
     private fun offer(raw: String, app: String, via: String, partial: Boolean = false) {
-        val text = raw.replace(spaces, " ").trim()
-        val refusal = when {
-            text.length > MAX_LENGTH -> "too long"
-            text.none(Char::isLetter) -> "no letters"
-            isAddress(text) -> "an address"
-            isSimplifiedChinese(text) -> "simplified Chinese"
-            else -> null
-        }
+        val text = tidy(raw)
+        val refusal = refusalOf(text)
         if (refusal != null) {
             log.add("$app: ${text.length} characters by $via, not offered: $refusal")
             dismiss("not offered")
@@ -510,7 +504,6 @@ class SelectionLookupService : AccessibilityService() {
         log.add("${offer.app}: $size by $via, $state")
         offered = offer
         selected = null
-        dismissed = null
         button?.show()
         main.removeCallbacks(timeout)
         main.postDelayed(timeout, SHOW_MS)
@@ -527,8 +520,6 @@ class SelectionLookupService : AccessibilityService() {
     private fun dismiss(reason: String) {
         main.removeCallbacks(timeout)
         offered?.let {
-            dismissed = it
-            hiddenAt = SystemClock.uptimeMillis()
             log.add("${it.app}: button hidden: $reason")
         }
         offered = null
@@ -540,8 +531,9 @@ class SelectionLookupService : AccessibilityService() {
         val offer = offered
         val place = selected
         dismiss("tapped")
+        stopWaiting()
         if (offer == null) return
-        scanner?.post {
+        worker?.post {
             if (offer.text == null || offer.partial) {
                 pressInMenu(offer)
                 place?.let(::unselect)
@@ -550,7 +542,7 @@ class SelectionLookupService : AccessibilityService() {
                 // come after. The menu opens it within the app's own task,
                 // where that does no harm.
                 place?.let(::unselect)
-                main.post { openPopup(offer.text) }
+                main.post { openResult(offer.text) }
             }
         }
     }
@@ -569,7 +561,13 @@ class SelectionLookupService : AccessibilityService() {
         log.add("${node.packageName}: unselected: $done")
     }
 
-    private fun openPopup(text: String) {
+    /** In the full app if it is open beside the other one, else the popup. */
+    private fun openResult(text: String) {
+        val beside = MainActivity.onScreen
+        if (beside != null) {
+            beside.lookUp(text)
+            return
+        }
         val intent = Intent(this, PopupLookupActivity::class.java)
             .putExtra(BaseDictBundActivity.EXTRA_LOOKUP_TEXT, text)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -589,12 +587,14 @@ class SelectionLookupService : AccessibilityService() {
 
     override fun onDestroy() {
         if (running === this) running = null
+        copies?.stop()
+        copies = null
         dismiss("service stopped")
         log.add("stopped")
-        scanner?.removeCallbacksAndMessages(null)
-        scanner = null
-        scanThread?.quitSafely()
-        scanThread = null
+        worker?.removeCallbacksAndMessages(null)
+        worker = null
+        workThread?.quitSafely()
+        workThread = null
         button = null
         hideAnchor()
         super.onDestroy()
@@ -608,18 +608,20 @@ class SelectionLookupService : AccessibilityService() {
         private const val TAG = "DictBundSelection"
         private const val CHANNEL = "selection_lookup"
         private const val SHOW_MS = 6000L
-        private const val SCAN_DELAY_MS = 250L
-        private const val RECENT_MS = 3000L
-        private const val SCAN_LIMIT_MS = 800L
-        private const val SCAN_LIMIT_NODES = 800
+        private const val MENU_WAIT_MS = 4000L
+        private const val MENU_STEP_MS = 250L
         private const val PRESS_LIMIT_MS = 3000L
         private const val PRESS_STEP_MS = 120L
         private const val MAX_LENGTH = 1000
-        private const val WEB_PAGE = "android.webkit.WebView"
         private const val BUTTON = "android.widget.Button"
+        private const val PLAIN_TEXT = "android.widget.TextView"
         private const val WEB_TEXT = "android.view.View"
-        private const val MENU_ID = "android:id/floating_popup_container"
         private const val MORE_ID = "android:id/overflow"
+        private val MENU_IDS = setOf(
+            "android:id/floating_popup_container",
+            "android:id/floating_toolbar_menu_item_text",
+            MORE_ID,
+        )
 
         /** The label of [PopupLookupActivity] in the manifest. */
         private const val MENU_LABEL = "DictBund"

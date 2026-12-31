@@ -154,10 +154,15 @@ class Strings {
   final String selectionLookupOn;
   final String selectionLookupOff;
   final String selectionLookupOnHelp;
-  final String selectionLookupSwitch;
+  final String selectionLookupService;
   final String selectionLookupHelp;
   final String selectionLookupAppInfo;
-  final String selectionLookupOpen;
+  final String selectionLookupAppInfoHelp;
+  final String selectionLookupCopy;
+  final String selectionLookupCopyHelp;
+  final String selectionLookupCopyGrant;
+  final String selectionLookupApps;
+  final String selectionLookupAppSearch;
   final String webRemoteDebugTitle;
   final String webRemoteDebugOff;
   final String Function(int port) webRemoteDebugActive;
@@ -478,10 +483,15 @@ class Strings {
     required this.selectionLookupOn,
     required this.selectionLookupOff,
     required this.selectionLookupOnHelp,
-    required this.selectionLookupSwitch,
+    required this.selectionLookupService,
     required this.selectionLookupHelp,
     required this.selectionLookupAppInfo,
-    required this.selectionLookupOpen,
+    required this.selectionLookupAppInfoHelp,
+    required this.selectionLookupCopy,
+    required this.selectionLookupCopyHelp,
+    required this.selectionLookupCopyGrant,
+    required this.selectionLookupApps,
+    required this.selectionLookupAppSearch,
     required this.webRemoteDebugTitle,
     required this.webRemoteDebugOff,
     required this.webRemoteDebugActive,
@@ -804,14 +814,19 @@ class Strings {
     cssEmptyRules: "暂无 CSS 规则，切换到「代码编辑」添加规则。",
     cssTempAdBlockTooltip: "调试时临时开关去广告（不修改词典保存的设置）",
     quickLookupSection: "快捷查词",
-    selectionLookupTitle: "选字查词按钮",
-    selectionLookupOn: "已开启。按钮不出现？点此查看",
+    selectionLookupTitle: "选字查词",
+    selectionLookupOn: "已开启",
     selectionLookupOff: "未开启，点此设置",
-    selectionLookupOnHelp: "如果按钮过一阵就不出现，多半是手机为了省电停掉了 DictBund。小米手机上很常见。\n\n点「应用信息」，把「省电策略」改成「无限制」，再打开「自启动」。\n\n也可以把「选字查词」加到下拉的快捷开关里，不用时关掉，失灵时点一下重启。",
-    selectionLookupSwitch: "无障碍设置",
-    selectionLookupHelp: "在其他应用里选中文字后，屏幕侧边会出现书本按钮，点一下就查词。按钮可以上下拖动，也可以拖到另一侧。\n\n点「去开启」，在无障碍设置里找到「DictBund 选字查词」并打开。\n\n如果系统提示「受限设置」，点「应用信息」，在右上角菜单里允许受限设置，再回来开启。",
+    selectionLookupOnHelp: "把「选字查词」加到下拉快捷开关，不用时关掉，失灵时重启",
+    selectionLookupService: "无障碍服务",
+    selectionLookupHelp: "在其他应用里选中文字后，屏幕侧边会出现书本按钮，点一下就查词。按钮可以上下拖动，也可以拖到另一侧。\n\n点「无障碍服务」，找到「DictBund 选字查词」并打开。如果系统提示「受限设置」，点「应用信息」，在右上角菜单里允许受限设置，再回来开启。",
     selectionLookupAppInfo: "应用信息",
-    selectionLookupOpen: "去开启",
+    selectionLookupAppInfoHelp: "省电策略、自启动、受限设置",
+    selectionLookupCopy: "复制后自动查词",
+    selectionLookupCopyHelp: "分屏时直接换词，否则弹窗",
+    selectionLookupCopyGrant: "需要读取系统日志的权限，才知道你复制了文字。把手机或平板连上电脑，用 ADB 运行一次：",
+    selectionLookupApps: "在这些应用里启用",
+    selectionLookupAppSearch: "搜索应用",
     webRemoteDebugTitle: "WebView 远程调试",
     webRemoteDebugOff: "开启后暴露本机 CDP 端口 9222，供 Chrome DevTools 或 AI 实时调试网页",
     webRemoteDebugActive: (port) => "已开启 · 本机端口 127.0.0.1:$port",
@@ -1142,14 +1157,20 @@ class Strings {
     cssEmptyRules: "No CSS rules yet. Switch to Code to add rules.",
     cssTempAdBlockTooltip: "Temporarily toggle ad blocking for preview (does not change saved dictionary setting)",
     quickLookupSection: "Quick lookup",
-    selectionLookupTitle: "Selection lookup button",
-    selectionLookupOn: "On. Button not appearing? Tap here",
+    selectionLookupTitle: "Selection lookup",
+    selectionLookupOn: "On",
     selectionLookupOff: "Off. Tap to set up",
-    selectionLookupOnHelp: "If the button stops appearing after a while, the phone has probably stopped DictBund to save power. This is common on Xiaomi phones.\n\nTap App info, choose no battery restrictions and turn on autostart.\n\nYou can also add Selection lookup to the quick settings panel to turn the button off when you do not need it, or to restart it.",
-    selectionLookupSwitch: "Accessibility",
-    selectionLookupHelp: "When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up. Drag it up, down or to the other side.\n\nTap Turn on, then find DictBund selection lookup in the accessibility settings and switch it on.\n\nIf Android says the setting is restricted, tap App info, allow restricted settings in the menu at the top right, then come back.",
+    selectionLookupOnHelp:
+        "Add it to quick settings to turn it off or restart it",
+    selectionLookupService: "Accessibility service",
+    selectionLookupHelp: "When you select text in another app, a book button appears at the side of the screen. Tap it to look the text up. Drag it up, down or to the other side.\n\nTap Accessibility service, then find DictBund selection lookup and switch it on. If Android says the setting is restricted, tap App info, allow restricted settings in the menu at the top right, then come back.",
     selectionLookupAppInfo: "App info",
-    selectionLookupOpen: "Turn on",
+    selectionLookupAppInfoHelp: "Battery, autostart, restricted settings",
+    selectionLookupCopy: "Look up copied text",
+    selectionLookupCopyHelp: "In split screen or a popup",
+    selectionLookupCopyGrant: "DictBund has to read the system log to know that you copied something. Connect the device to a computer and run this once with ADB:",
+    selectionLookupApps: "Use it in these apps",
+    selectionLookupAppSearch: "Search apps",
     webRemoteDebugTitle: "WebView remote debugging",
     webRemoteDebugOff: "Expose localhost CDP port 9222 for Chrome DevTools or AI live DOM inspection",
     webRemoteDebugActive: (port) => "Active on 127.0.0.1:$port",

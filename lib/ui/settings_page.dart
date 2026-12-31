@@ -12,6 +12,7 @@ import "package:dictbund/ui/about_page.dart";
 import "package:dictbund/ui/actions.dart";
 import "package:dictbund/ui/decor.dart";
 import "package:dictbund/ui/history_page.dart";
+import "package:dictbund/ui/selection_lookup_page.dart";
 import "package:dictbund/ui/strings.dart";
 import "package:dictbund/ui/sync_page.dart";
 import "package:dictbund/ui/theme.dart";
@@ -56,33 +57,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (mounted && on != _selectionLookupOn) {
       setState(() => _selectionLookupOn = on);
     }
-  }
-
-  Future<void> _setUpSelectionLookup(BuildContext context) async {
-    final bridge = AndroidBridge.instance;
-    final on = _selectionLookupOn;
-    final s = Strings.of(context);
-    final open = await showDialog<Future<void> Function()>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(s.selectionLookupTitle),
-        content: SingleChildScrollView(
-          child: Text(on ? s.selectionLookupOnHelp : s.selectionLookupHelp),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(bridge.openAppInfo),
-            child: Text(s.selectionLookupAppInfo),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialog).pop(bridge.openAccessibilitySettings),
-            child: Text(on ? s.selectionLookupSwitch : s.selectionLookupOpen),
-          ),
-        ],
-      ),
-    );
-    await open?.call();
   }
 
   Future<void> _loadMdxCacheStats() async {
@@ -412,7 +386,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               : s.selectionLookupOff,
                         ),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => unawaited(_setUpSelectionLookup(context)),
+                        onTap: () => unawaited(
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SelectionLookupPage(),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],

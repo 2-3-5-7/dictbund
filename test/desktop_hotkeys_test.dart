@@ -111,13 +111,67 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey("desktopShortcutsCard")), findsNothing);
 
-      // Android has the selection button instead, with how to turn it on.
+      // Android has the selection button instead, on a page of its own.
+      final bridge = AndroidBridge.instance;
+      bridge.selectionAppsForTest = [
+        (package: "org.example.zebra", name: "Zebra", on: true),
+        (package: "org.example.apple", name: "Apple", on: false),
+        (package: "org.example.pear", name: "Pear", on: false),
+      ];
+      bridge.copyLookupForTest = (allowed: false, on: false);
+      addTearDown(() {
+        bridge.selectionAppsForTest = null;
+        bridge.copyLookupForTest = null;
+      });
       await tester.tap(find.byKey(const ValueKey("selectionLookupTile")));
       await tester.pumpAndSettle();
       expect(find.textContaining("DictBund 选字查词"), findsOneWidget);
-      await tester.tap(find.text("去开启"));
+
+      // Copied text can only be looked up once adb has allowed it.
+      final copy = find.byKey(const ValueKey("selectionLookupCopy"));
+      await tester.tap(copy);
       await tester.pumpAndSettle();
-      expect(find.text("去开启"), findsNothing);
+      expect(find.textContaining("READ_LOGS"), findsOneWidget);
+      expect(bridge.copyLookupForTest!.on, isFalse);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      bridge.copyLookupForTest = (allowed: true, on: false);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      await tester.tap(copy);
+      await tester.pumpAndSettle();
+      expect(bridge.copyLookupForTest!.on, isTrue);
+
+      // The chosen app comes first.
+      Finder row(String app) => find.byKey(ValueKey("selectionApp:$app"));
+      final apple = row("org.example.apple");
+      final zebra = row("org.example.zebra");
+      await tester.scrollUntilVisible(
+        apple,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester.getTopLeft(zebra).dy,
+        lessThan(tester.getTopLeft(apple).dy),
+      );
+      await tester.tap(apple);
+      await tester.pumpAndSettle();
+      expect(
+        bridge.selectionAppsForTest!.where((a) => a.on).map((a) => a.name),
+        ["Zebra", "Apple"],
+      );
+
+      // The list can be searched.
+      await tester.enterText(
+        find.byKey(const ValueKey("selectionAppFilter")),
+        "app",
+      );
+      await tester.pumpAndSettle();
+      expect(apple, findsOneWidget);
+      expect(zebra, findsNothing);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
 
       // Shown on Windows.
       await tester.pumpWidget(buildSettings(TargetPlatform.windows));

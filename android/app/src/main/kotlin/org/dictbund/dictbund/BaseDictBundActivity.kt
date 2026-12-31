@@ -24,6 +24,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.Executors
 
 abstract class BaseDictBundActivity : FlutterActivity() {
     protected open val isPopupMode: Boolean = false
@@ -135,6 +136,36 @@ abstract class BaseDictBundActivity : FlutterActivity() {
 
                     "isSelectionLookupOn" -> result.success(isSelectionLookupOn())
 
+                    "selectionApps" -> inBackground(result) {
+                        SelectionLookupApps.list(applicationContext)
+                    }
+
+                    "appIcon" -> inBackground(result) {
+                        SelectionLookupApps.icon(applicationContext, call.arguments as String)
+                    }
+
+                    "setSelectionApp" -> {
+                        SelectionLookupApps.set(
+                            this,
+                            call.argument<String>("package")!!,
+                            call.argument<Boolean>("on")!!,
+                        )
+                        result.success(null)
+                    }
+
+                    "copyLookup" -> result.success(
+                        mapOf(
+                            "allowed" to CopyWatcher.isAllowed(this),
+                            "on" to SelectionLookupApps.isCopyOn(this),
+                        ),
+                    )
+
+                    "setCopyLookup" -> {
+                        SelectionLookupApps.setCopyOn(this, call.arguments as Boolean)
+                        SelectionLookupService.running?.watchCopies()
+                        result.success(null)
+                    }
+
                     "openAccessibilitySettings" -> result.success(
                         openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
                     )
@@ -185,15 +216,25 @@ abstract class BaseDictBundActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val text = extractLookupText(intent)
-        if (text.isNotEmpty()) {
-            bridgeChannel?.invokeMethod("lookup", text)
-        }
+        if (text.isNotEmpty()) lookUp(text)
+    }
+
+    /** Looks [text] up here, without bringing this window to the front. */
+    fun lookUp(text: String) {
+        bridgeChannel?.invokeMethod("lookup", text)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         bridgeChannel?.setMethodCallHandler(null)
         bridgeChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
+        background.execute {
+            val value = work()
+            runOnUiThread { result.success(value) }
+        }
     }
 
     private fun isSelectionLookupOn(): Boolean =
@@ -261,6 +302,7 @@ abstract class BaseDictBundActivity : FlutterActivity() {
         const val CHANNEL_NAME = "org.dictbund/android_bridge"
         const val EXTRA_LOOKUP_TEXT = "dictbund_lookup"
         private const val REQ_READ_STORAGE = 1001
+        private val background = Executors.newSingleThreadExecutor()
 
         fun extractLookupText(intent: Intent?): String {
             if (intent == null) return ""

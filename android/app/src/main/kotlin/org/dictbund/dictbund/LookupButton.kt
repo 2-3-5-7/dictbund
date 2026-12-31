@@ -41,10 +41,6 @@ class LookupButton(
     private val book by lazy(::drawBook)
     private var view: View? = null
 
-    /** The system's number for the window that shows the button, for the log. */
-    val windowId: Int?
-        get() = view?.createAccessibilityNodeInfo()?.windowId
-
     private val params = WindowManager.LayoutParams(
         size,
         size,
@@ -94,6 +90,7 @@ class LookupButton(
     private fun createView(): View = ImageView(service).apply {
         setImageBitmap(book)
         contentDescription = service.getString(R.string.lookup_button)
+        alpha = OPACITY
         setOnClickListener { onTap() }
         setOnTouchListener(Drag())
     }
@@ -199,5 +196,8 @@ class LookupButton(
         const val KEY_LEFT = "left"
         const val KEY_HEIGHT = "height"
         const val DEFAULT_HEIGHT = 0.6f
+
+        /** Lets the page show through. */
+        const val OPACITY = 0.6f
     }
 }

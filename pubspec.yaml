@@ -1,7 +1,7 @@
 name: dictbund
 description: "DictBund: look up a word in many dictionaries at once."
 publish_to: 'none'
-version: 0.12.2+32
+version: 0.12.3+36
 
 environment:
   sdk: ^3.14.3
